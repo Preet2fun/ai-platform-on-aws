@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Module 2 — Agent Frameworks and Building Blocks</title>
+<link rel="stylesheet" href="assets/notes.css" />
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc">
+  <div class="crumbs">AI-PLATFORM · Module notes · Frameworks</div>
+  <h1>Module 2 — Agent Frameworks and Building Blocks</h1>
+  <div class="sub">The five blocks every agent is made of, the three-layer architecture, the loop, memory and context design, reliable tools, and the production patterns that make an agent survive failure.</div>
+  <div class="meta">
+    <span><b>Series:</b> AWS Marketplace AI agent learning series</span>
+    <span><b>Scope:</b> use-case-agnostic</span>
+    <span><b>Basis:</b> module diagrams + selected module text</span>
+  </div>
+</header>
+
+<h2>0. Takeaways</h2>
+<ul>
+  <li>Every agent, in any framework, has the same <b>five blocks</b>: LLM, tools, memory, state, orchestrator. A framework lets you <i>declare behavior</i> instead of writing the plumbing.</li>
+  <li>Think in <b>three layers</b>: reasoning (LLM decides), orchestration (framework manages state, memory, errors, control flow), tools (external systems behind standard interfaces).</li>
+  <li>The <b>orchestration layer</b> owns the loop. It validates tool requests, executes tools, saves a checkpoint after each step and feeds observations back to the model.</li>
+  <li><b>Memory is not automatic.</b> Each tier (in-context, vector, episodic, semantic, graph state) is a deliberate choice with its own speed and cost.</li>
+  <li><b>Context engineering</b>: every token in the window is a decision. Summarize, retrieve selectively, trim scratchpad, alert on token budgets.</li>
+  <li><b>Tool quality sets agent quality.</b> Good tools have a contract, are idempotent, return structured errors, are least-privilege, and emit telemetry.</li>
+  <li>Seven production patterns (error handling, retry with backoff, timeouts, observability, human approval, guardrails, cost controls) each map to a Well-Architected pillar.</li>
+</ul>
+
+<h2>1. Architecture: three layers, five blocks</h2>
+<div class="flow">
+<svg viewBox="0 0 960 380" width="100%" role="img" aria-label="Three-layer agent architecture" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="b1" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <rect x="10" y="10" width="940" height="100" rx="10" fill="#1c2330" stroke="#9da7b3"/>
+  <text x="30" y="34" fill="#e6edf3" font-size="14" font-weight="600">Reasoning layer (LLM)</text>
+  <rect x="40" y="50" width="260" height="46" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="170" y="78" fill="#e6edf3" font-size="12" text-anchor="middle">Chain-of-thought reasoning</text>
+  <rect x="350" y="50" width="260" height="46" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="480" y="78" fill="#e6edf3" font-size="12" text-anchor="middle">Tool selection and planning</text>
+  <rect x="660" y="50" width="260" height="46" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="790" y="78" fill="#e6edf3" font-size="12" text-anchor="middle">Response generation</text>
+  <line x1="480" y1="110" x2="480" y2="140" stroke="#58a6ff" stroke-width="2" marker-end="url(#b1)"/>
+  <rect x="10" y="142" width="940" height="100" rx="10" fill="#1c2330" stroke="#ffa657"/>
+  <text x="30" y="166" fill="#ffa657" font-size="14" font-weight="600">Orchestration layer (framework)</text>
+  <rect x="40" y="182" width="200" height="46" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="140" y="210" fill="#e6edf3" font-size="12" text-anchor="middle">State management</text>
+  <rect x="265" y="182" width="200" height="46" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="365" y="210" fill="#e6edf3" font-size="12" text-anchor="middle">Memory management</text>
+  <rect x="490" y="182" width="200" height="46" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="590" y="210" fill="#e6edf3" font-size="12" text-anchor="middle">Error handling</text>
+  <rect x="715" y="182" width="200" height="46" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="815" y="210" fill="#e6edf3" font-size="12" text-anchor="middle">Control flow</text>
+  <line x1="480" y1="242" x2="480" y2="272" stroke="#58a6ff" stroke-width="2" marker-end="url(#b1)"/>
+  <rect x="10" y="274" width="940" height="100" rx="10" fill="#1c2330" stroke="#58a6ff"/>
+  <text x="30" y="298" fill="#58a6ff" font-size="14" font-weight="600">Tool layer (external integrations)</text>
+  <rect x="40" y="314" width="200" height="46" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="140" y="342" fill="#e6edf3" font-size="12" text-anchor="middle">APIs and services</text>
+  <rect x="265" y="314" width="200" height="46" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="365" y="342" fill="#e6edf3" font-size="12" text-anchor="middle">Databases and vector stores</text>
+  <rect x="490" y="314" width="200" height="46" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="590" y="342" fill="#e6edf3" font-size="12" text-anchor="middle">File systems and code</text>
+  <rect x="715" y="314" width="200" height="46" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="815" y="342" fill="#e6edf3" font-size="12" text-anchor="middle">MCP servers</text>
+</svg>
+<div class="fig">Fig 1. Three-layer architecture. Reasoning decides, orchestration manages state and execution, tools connect to external systems through standard interfaces.</div>
+</div>
+
+<div class="flow">
+<svg viewBox="0 0 960 250" width="100%" role="img" aria-label="Five building blocks of an agent" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="b2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#9da7b3"/></marker></defs>
+  <g font-size="10">
+    <rect x="10" y="10" width="170" height="200" rx="10" fill="#1c2330" stroke="#1f6feb" stroke-width="2"/>
+    <circle cx="95" cy="38" r="14" fill="#1f6feb"/><text x="95" y="43" fill="#fff" font-size="13" text-anchor="middle">1</text>
+    <text x="95" y="72" fill="#58a6ff" font-size="14" font-weight="600" text-anchor="middle">LLM</text>
+    <text x="22" y="98" fill="#9da7b3">Reasoning engine.</text><text x="22" y="113" fill="#9da7b3">Receives context,</text><text x="22" y="128" fill="#9da7b3">generates thoughts,</text><text x="22" y="143" fill="#9da7b3">decides actions.</text><text x="22" y="168" fill="#9da7b3">Reached via a unified</text><text x="22" y="183" fill="#9da7b3">model API.</text>
+    <rect x="200" y="10" width="170" height="200" rx="10" fill="#1c2330" stroke="#0ea5e9" stroke-width="2"/>
+    <circle cx="285" cy="38" r="14" fill="#0ea5e9"/><text x="285" y="43" fill="#fff" font-size="13" text-anchor="middle">2</text>
+    <text x="285" y="72" fill="#38bdf8" font-size="14" font-weight="600" text-anchor="middle">Tools</text>
+    <text x="212" y="98" fill="#9da7b3">Functions the agent</text><text x="212" y="113" fill="#9da7b3">can call. Each has a</text><text x="212" y="128" fill="#9da7b3">JSON schema the agent</text><text x="212" y="143" fill="#9da7b3">reads to decide when</text><text x="212" y="158" fill="#9da7b3">and how to invoke it.</text><text x="212" y="183" fill="#9da7b3">MCP standardizes it.</text>
+    <rect x="390" y="10" width="170" height="200" rx="10" fill="#1c2330" stroke="#ff7b3a" stroke-width="2"/>
+    <circle cx="475" cy="38" r="14" fill="#ff7b3a"/><text x="475" y="43" fill="#fff" font-size="13" text-anchor="middle">3</text>
+    <text x="475" y="72" fill="#ffa657" font-size="14" font-weight="600" text-anchor="middle">Memory</text>
+    <text x="402" y="98" fill="#9da7b3">Short-term: context</text><text x="402" y="113" fill="#9da7b3">window.</text><text x="402" y="133" fill="#9da7b3">Long-term: knowledge</text><text x="402" y="148" fill="#9da7b3">bases, key-value stores.</text><text x="402" y="173" fill="#9da7b3">Decides what the agent</text><text x="402" y="188" fill="#9da7b3">knows at each step.</text>
+    <rect x="580" y="10" width="170" height="200" rx="10" fill="#1c2330" stroke="#c026d3" stroke-width="2"/>
+    <circle cx="665" cy="38" r="14" fill="#c026d3"/><text x="665" y="43" fill="#fff" font-size="13" text-anchor="middle">4</text>
+    <text x="665" y="72" fill="#e879f9" font-size="14" font-weight="600" text-anchor="middle">State</text>
+    <text x="592" y="98" fill="#9da7b3">Typed data structure</text><text x="592" y="113" fill="#9da7b3">shared across all steps</text><text x="592" y="128" fill="#9da7b3">(a TypedDict in</text><text x="592" y="143" fill="#9da7b3">LangGraph).</text><text x="592" y="168" fill="#9da7b3">Persisted by checkpoints</text><text x="592" y="183" fill="#9da7b3">for durability.</text>
+    <rect x="770" y="10" width="170" height="200" rx="10" fill="#1c2330" stroke="#7c3aed" stroke-width="2"/>
+    <circle cx="855" cy="38" r="14" fill="#7c3aed"/><text x="855" y="43" fill="#fff" font-size="13" text-anchor="middle">5</text>
+    <text x="855" y="72" fill="#a78bfa" font-size="14" font-weight="600" text-anchor="middle">Orchestrator</text>
+    <text x="782" y="98" fill="#9da7b3">Loop controller. Runs</text><text x="782" y="113" fill="#9da7b3">think-act-observe,</text><text x="782" y="128" fill="#9da7b3">routes between nodes,</text><text x="782" y="143" fill="#9da7b3">handles errors, manages</text><text x="782" y="158" fill="#9da7b3">termination.</text>
+  </g>
+  <line x1="180" y1="110" x2="198" y2="110" stroke="#9da7b3" stroke-width="2" marker-end="url(#b2)"/>
+  <line x1="370" y1="110" x2="388" y2="110" stroke="#9da7b3" stroke-width="2" marker-end="url(#b2)"/>
+  <line x1="560" y1="110" x2="578" y2="110" stroke="#9da7b3" stroke-width="2" marker-end="url(#b2)"/>
+  <line x1="750" y1="110" x2="768" y2="110" stroke="#9da7b3" stroke-width="2" marker-end="url(#b2)"/>
+  <text x="480" y="236" fill="#9da7b3" font-size="11" text-anchor="middle">Frameworks (for example LangGraph, Strands Agents, Amazon Bedrock Agents) wire these five blocks together.</text>
+</svg>
+<div class="fig">Fig 2. Anatomy of an agent. The same five blocks appear in every framework.</div>
+</div>
+<table>
+  <tr><th>Block</th><th>Layer</th><th>Design decision it forces</th></tr>
+  <tr><td>LLM</td><td>Reasoning</td><td>Which model per task (capability vs cost)</td></tr>
+  <tr><td>Tools</td><td>Tool</td><td>Which actions exist, with what schema and permissions</td></tr>
+  <tr><td>Memory</td><td>Orchestration</td><td>What persists, for how long, in which store</td></tr>
+  <tr><td>State</td><td>Orchestration</td><td>What the workflow tracks between steps, and how it is checkpointed</td></tr>
+  <tr><td>Orchestrator</td><td>Orchestration</td><td>How steps route, retry, stop and escalate</td></tr>
+</table>
+
+<h2>2. The agent loop, step by step</h2>
+<div class="flow">
+<svg viewBox="0 0 960 500" width="100%" role="img" aria-label="Agent loop sequence between user, orchestration, reasoning and tools" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs>
+    <marker id="b3" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker>
+  </defs>
+  <g font-size="12">
+    <rect x="50" y="8" width="140" height="34" rx="6" fill="#1c2330" stroke="#30363d"/><text x="120" y="30" fill="#e6edf3" text-anchor="middle">User</text>
+    <rect x="240" y="8" width="180" height="34" rx="6" fill="#1c2330" stroke="#ffa657"/><text x="330" y="30" fill="#e6edf3" text-anchor="middle">Orchestration layer</text>
+    <rect x="470" y="8" width="180" height="34" rx="6" fill="#1c2330" stroke="#d2a8ff"/><text x="560" y="30" fill="#e6edf3" text-anchor="middle">Reasoning layer (LLM)</text>
+    <rect x="710" y="8" width="180" height="34" rx="6" fill="#1c2330" stroke="#58a6ff"/><text x="800" y="30" fill="#e6edf3" text-anchor="middle">Tool layer (APIs, MCP)</text>
+  </g>
+  <g stroke="#30363d" stroke-dasharray="3 4"><line x1="120" y1="42" x2="120" y2="470"/><line x1="330" y1="42" x2="330" y2="470"/><line x1="560" y1="42" x2="560" y2="470"/><line x1="800" y1="42" x2="800" y2="470"/></g>
+  <rect x="250" y="150" width="660" height="290" rx="6" fill="none" stroke="#9da7b3" stroke-dasharray="4 3"/>
+  <text x="258" y="166" fill="#9da7b3" font-size="11">loop [agent loop]</text>
+  <rect x="290" y="206" width="600" height="224" rx="6" fill="none" stroke="#9da7b3" stroke-dasharray="4 3"/>
+  <text x="298" y="222" fill="#9da7b3" font-size="11">alt [tool call needed]</text>
+  <g font-size="11" fill="#9da7b3">
+    <line x1="120" y1="68" x2="328" y2="68" stroke="#58a6ff" stroke-width="2" marker-end="url(#b3)"/><text x="130" y="62">1. user message</text>
+    <path d="M330 86 h34 v22 h-32" fill="none" stroke="#58a6ff" stroke-width="2" marker-end="url(#b3)"/><text x="372" y="102">2. load state and memory</text>
+    <line x1="330" y1="136" x2="558" y2="136" stroke="#58a6ff" stroke-width="2" marker-end="url(#b3)"/><text x="350" y="130">3. formatted prompt + context</text>
+    <path d="M560 180 h34 v22 h-32" fill="none" stroke="#58a6ff" stroke-width="2" marker-end="url(#b3)"/><text x="602" y="196">4. generate reasoning (thought)</text>
+    <line x1="558" y1="244" x2="332" y2="244" stroke="#58a6ff" stroke-width="2" marker-end="url(#b3)"/><text x="350" y="238">5. tool invocation request</text>
+    <path d="M330 262 h34 v22 h-32" fill="none" stroke="#58a6ff" stroke-width="2" marker-end="url(#b3)"/><text x="372" y="278">6. validate request</text>
+    <line x1="330" y1="318" x2="798" y2="318" stroke="#58a6ff" stroke-width="2" marker-end="url(#b3)"/><text x="480" y="312">7. execute tool</text>
+    <line x1="798" y1="344" x2="332" y2="344" stroke="#58a6ff" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#b3)"/><text x="480" y="338">8. tool result</text>
+    <path d="M330 362 h34 v22 h-32" fill="none" stroke="#58a6ff" stroke-width="2" marker-end="url(#b3)"/><text x="372" y="378">9. save checkpoint</text>
+    <line x1="330" y1="412" x2="558" y2="412" stroke="#58a6ff" stroke-width="2" marker-end="url(#b3)"/><text x="350" y="406">10. observation (tool result)</text>
+  </g>
+  <text x="480" y="488" fill="#9da7b3" font-size="11" text-anchor="middle">Steps 1 to 10 follow the module diagram. The loop then repeats until the model returns a final answer (inferred from the loop definition; the module image is cropped here).</text>
+</svg>
+<div class="fig">Fig 3. The agent loop as a sequence. The orchestration layer, not the model, validates, executes and checkpoints.</div>
+</div>
+<ul>
+  <li><b>The model never touches tools directly.</b> It emits a tool-invocation request; the orchestration layer validates it, executes it, and returns the result as an observation. That is the control point for permissions, schema checks and policy.</li>
+  <li><b>Checkpoint after each tool step.</b> This is what makes the loop resumable and debuggable (see §4).</li>
+  <li><b>State and memory are loaded before reasoning</b>, so the prompt is assembled deliberately (see §6).</li>
+</ul>
+
+<h2>3. Orchestration patterns</h2>
+<div class="flow">
+<svg viewBox="0 0 960 420" width="100%" role="img" aria-label="Centralized, hierarchical, handoff and group chat orchestration" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="b4" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <g font-size="11">
+    <rect x="10" y="10" width="465" height="195" rx="10" fill="#1c2330" stroke="#30363d"/>
+    <text x="28" y="34" fill="#e6edf3" font-size="14" font-weight="600">Centralized</text>
+    <rect x="190" y="48" width="110" height="34" rx="6" fill="#1f6feb" opacity="0.85"/><text x="245" y="70" fill="#fff" text-anchor="middle">Orchestrator</text>
+    <rect x="60" y="122" width="90" height="30" rx="6" fill="#161b22" stroke="#58a6ff"/><text x="105" y="142" fill="#e6edf3" text-anchor="middle">Agent</text>
+    <rect x="200" y="122" width="90" height="30" rx="6" fill="#161b22" stroke="#58a6ff"/><text x="245" y="142" fill="#e6edf3" text-anchor="middle">Agent</text>
+    <rect x="340" y="122" width="90" height="30" rx="6" fill="#161b22" stroke="#58a6ff"/><text x="385" y="142" fill="#e6edf3" text-anchor="middle">Agent</text>
+    <line x1="220" y1="82" x2="115" y2="120" stroke="#58a6ff" stroke-width="2" marker-end="url(#b4)"/><line x1="245" y1="82" x2="245" y2="120" stroke="#58a6ff" stroke-width="2" marker-end="url(#b4)"/><line x1="270" y1="82" x2="375" y2="120" stroke="#58a6ff" stroke-width="2" marker-end="url(#b4)"/>
+    <text x="28" y="180" fill="#9da7b3">Decomposes, assigns, aggregates results.</text><text x="28" y="196" fill="#3fb950">Best for clear task decomposition.</text>
+    <rect x="485" y="10" width="465" height="195" rx="10" fill="#1c2330" stroke="#30363d"/>
+    <text x="503" y="34" fill="#e6edf3" font-size="14" font-weight="600">Hierarchical</text>
+    <rect x="670" y="42" width="100" height="26" rx="6" fill="#1f6feb" opacity="0.85"/><text x="720" y="60" fill="#fff" text-anchor="middle">Planner</text>
+    <rect x="590" y="94" width="100" height="26" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="640" y="112" fill="#e6edf3" text-anchor="middle">Coordinator</text>
+    <rect x="750" y="94" width="100" height="26" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="800" y="112" fill="#e6edf3" text-anchor="middle">Coordinator</text>
+    <rect x="520" y="146" width="70" height="24" rx="5" fill="#161b22" stroke="#58a6ff"/><text x="555" y="162" fill="#e6edf3" text-anchor="middle">Exec</text>
+    <rect x="610" y="146" width="70" height="24" rx="5" fill="#161b22" stroke="#58a6ff"/><text x="645" y="162" fill="#e6edf3" text-anchor="middle">Exec</text>
+    <rect x="740" y="146" width="70" height="24" rx="5" fill="#161b22" stroke="#58a6ff"/><text x="775" y="162" fill="#e6edf3" text-anchor="middle">Exec</text>
+    <rect x="830" y="146" width="70" height="24" rx="5" fill="#161b22" stroke="#58a6ff"/><text x="865" y="162" fill="#e6edf3" text-anchor="middle">Exec</text>
+    <line x1="700" y1="68" x2="650" y2="92" stroke="#58a6ff" stroke-width="2"/><line x1="740" y1="68" x2="790" y2="92" stroke="#58a6ff" stroke-width="2"/>
+    <line x1="620" y1="120" x2="565" y2="144" stroke="#58a6ff" stroke-width="2"/><line x1="660" y1="120" x2="650" y2="144" stroke="#58a6ff" stroke-width="2"/><line x1="780" y1="120" x2="775" y2="144" stroke="#58a6ff" stroke-width="2"/><line x1="820" y1="120" x2="860" y2="144" stroke="#58a6ff" stroke-width="2"/>
+    <text x="503" y="186" fill="#9da7b3">Planner → coordinators → executors.</text><text x="503" y="200" fill="#3fb950">Best for complex multi-stage workflows.</text>
+    <rect x="10" y="215" width="465" height="195" rx="10" fill="#1c2330" stroke="#30363d"/>
+    <text x="28" y="239" fill="#e6edf3" font-size="14" font-weight="600">Handoff</text>
+    <rect x="40" y="282" width="100" height="40" rx="6" fill="#1f6feb" opacity="0.85"/><text x="90" y="306" fill="#fff" text-anchor="middle">Agent A</text>
+    <rect x="190" y="282" width="100" height="40" rx="6" fill="#1f6feb" opacity="0.85"/><text x="240" y="306" fill="#fff" text-anchor="middle">Agent B</text>
+    <rect x="340" y="282" width="100" height="40" rx="6" fill="#1f6feb" opacity="0.85"/><text x="390" y="306" fill="#fff" text-anchor="middle">Agent C</text>
+    <line x1="140" y1="302" x2="188" y2="302" stroke="#58a6ff" stroke-width="2" marker-end="url(#b4)"/><line x1="290" y1="302" x2="338" y2="302" stroke="#58a6ff" stroke-width="2" marker-end="url(#b4)"/>
+    <text x="164" y="294" fill="#9da7b3" font-size="10" text-anchor="middle">transfer?</text><text x="314" y="294" fill="#9da7b3" font-size="10" text-anchor="middle">transfer?</text>
+    <text x="28" y="385" fill="#9da7b3">Each agent decides: handle this task or hand it on.</text><text x="28" y="401" fill="#3fb950">Best for routing (for example customer service).</text>
+    <rect x="485" y="215" width="465" height="195" rx="10" fill="#1c2330" stroke="#30363d"/>
+    <text x="503" y="239" fill="#e6edf3" font-size="14" font-weight="600">Group chat</text>
+    <rect x="530" y="262" width="150" height="26" rx="6" fill="#1f6feb" opacity="0.85"/><text x="605" y="280" fill="#fff" text-anchor="middle">Coordinator</text>
+    <rect x="520" y="300" width="400" height="60" rx="10" fill="#161b22" stroke="#d2a8ff" stroke-dasharray="4 3"/><text x="720" y="316" fill="#d2a8ff" font-size="10" text-anchor="middle">shared conversation</text>
+    <rect x="540" y="324" width="100" height="28" rx="5" fill="#161b22" stroke="#58a6ff"/><text x="590" y="342" fill="#e6edf3" text-anchor="middle">Agent</text>
+    <rect x="670" y="324" width="100" height="28" rx="5" fill="#161b22" stroke="#58a6ff"/><text x="720" y="342" fill="#e6edf3" text-anchor="middle">Agent</text>
+    <rect x="800" y="324" width="100" height="28" rx="5" fill="#161b22" stroke="#58a6ff"/><text x="850" y="342" fill="#e6edf3" text-anchor="middle">Agent</text>
+    <line x1="605" y1="288" x2="605" y2="298" stroke="#58a6ff" stroke-width="2"/>
+    <text x="503" y="385" fill="#9da7b3">Multiple agents in one conversation, managed by a coordinator.</text><text x="503" y="401" fill="#3fb950">Best for brainstorming and review workflows.</text>
+  </g>
+</svg>
+<div class="fig">Fig 4. Four orchestration-layer patterns.</div>
+</div>
+<table>
+  <tr><th>Pattern</th><th>How it works</th><th>Best for</th></tr>
+  <tr><td>Centralized</td><td>A single orchestrator decomposes tasks, assigns them to agents, aggregates results</td><td>Clear task decomposition</td></tr>
+  <tr><td>Hierarchical</td><td>Multiple control levels: planner → coordinators → executors</td><td>Complex multi-stage workflows</td></tr>
+  <tr><td>Handoff</td><td>Agents assess whether to handle a task or transfer it</td><td>Customer service, routing</td></tr>
+  <tr><td>Group chat</td><td>Multiple agents share one conversation managed by a coordinator</td><td>Brainstorming, review workflows</td></tr>
+</table>
+<div class="callout">
+  <span class="label">Relation to Module 1</span>
+  Module 1's patterns describe the agent topology (single loop, supervisor-worker, swarm, human in the loop). These four describe how the orchestration layer coordinates them. Centralized is the supervisor-worker shape; handoff is a swarm-style peer transfer.
+</div>
+
+<h2>4. LangGraph: workflows as typed state graphs</h2>
+<div class="flow">
+<svg viewBox="0 0 960 290" width="100%" role="img" aria-label="LangGraph primitives: state, nodes, conditional edges, checkpointer" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="b5" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <g font-size="12">
+    <rect x="30" y="50" width="90" height="40" rx="20" fill="#161b22" stroke="#9da7b3"/><text x="75" y="75" fill="#9da7b3" text-anchor="middle">START</text>
+    <rect x="170" y="44" width="170" height="52" rx="8" fill="#1f6feb" opacity="0.85"/><text x="255" y="66" fill="#fff" text-anchor="middle">Node: reason</text><text x="255" y="83" fill="#dbe9ff" font-size="10" text-anchor="middle">calls the LLM</text>
+    <polygon points="480,70 550,40 620,70 550,100" fill="#161b22" stroke="#d29922" stroke-width="2"/><text x="550" y="68" fill="#d29922" font-size="10" text-anchor="middle">conditional</text><text x="550" y="82" fill="#d29922" font-size="10" text-anchor="middle">edge</text>
+    <rect x="680" y="44" width="170" height="52" rx="8" fill="#1f6feb" opacity="0.85"/><text x="765" y="66" fill="#fff" text-anchor="middle">Node: run tool</text><text x="765" y="83" fill="#dbe9ff" font-size="10" text-anchor="middle">executes the tool call</text>
+    <rect x="800" y="150" width="90" height="40" rx="20" fill="#161b22" stroke="#9da7b3"/><text x="845" y="175" fill="#9da7b3" text-anchor="middle">END</text>
+  </g>
+  <line x1="120" y1="70" x2="168" y2="70" stroke="#58a6ff" stroke-width="2" marker-end="url(#b5)"/>
+  <line x1="340" y1="70" x2="478" y2="70" stroke="#58a6ff" stroke-width="2" marker-end="url(#b5)"/>
+  <line x1="620" y1="70" x2="678" y2="70" stroke="#58a6ff" stroke-width="2" marker-end="url(#b5)"/>
+  <text x="650" y="62" fill="#9da7b3" font-size="10" text-anchor="middle">tool needed</text>
+  <path d="M765 96 C765 135 255 135 255 98" fill="none" stroke="#58a6ff" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#b5)"/>
+  <text x="510" y="132" fill="#9da7b3" font-size="10" text-anchor="middle">observation returns to reasoning (the loop)</text>
+  <path d="M550 100 C550 160 700 170 798 170" fill="none" stroke="#3fb950" stroke-width="2" marker-end="url(#b5)"/>
+  <text x="640" y="190" fill="#3fb950" font-size="10" text-anchor="middle">done</text>
+  <rect x="30" y="215" width="610" height="34" rx="6" fill="#161b22" stroke="#c026d3"/><text x="335" y="237" fill="#e879f9" font-size="12" text-anchor="middle">State schema (typed dict): every node reads and writes it</text>
+  <rect x="660" y="215" width="270" height="34" rx="6" fill="#161b22" stroke="#7c3aed"/><text x="795" y="237" fill="#a78bfa" font-size="12" text-anchor="middle">Checkpointer: persists state per step</text>
+  <text x="480" y="276" fill="#9da7b3" font-size="11" text-anchor="middle">The routing decision of the think-act-observe loop lives in the conditional edge function.</text>
+</svg>
+<div class="fig">Fig 5. Each design decision maps to a graph primitive.</div>
+</div>
+<table>
+  <tr><th>Primitive</th><th>Role</th><th>Why it matters</th></tr>
+  <tr><td>State schema</td><td>Typed dict that defines every field the graph tracks across turns</td><td>Prevents runtime surprises; enables safe parallel execution</td></tr>
+  <tr><td>Nodes</td><td>Python functions that read and write state; one logical step each (call LLM, invoke tool, evaluate result, route)</td><td>Small, composable, independently unit-testable</td></tr>
+  <tr><td>Edges and routing</td><td>Static edges always go to the same node; conditional edges pick the next node from state at runtime</td><td>This is where the loop's routing decision is implemented</td></tr>
+  <tr><td>Checkpointers</td><td>Persist graph state between steps (database, object store, or in-memory)</td><td>Pause and resume across invocations, time-travel debugging, approval gates at any node. Without them, state is lost on any failure.</td></tr>
+</table>
+<pre><code>class WorkflowState(TypedDict):
+    messages: list[AnyMessage]
+    task_id: str
+    status: str
+    error: Optional[str]</code></pre>
+<div class="callout good">
+  <span class="label">Module text</span>
+  Short-term memory is part of graph state, persisted by a checkpointer so a thread can be resumed at any time. The in-memory saver is for development; production uses a database-backed checkpointer. The thread identifier in the run configuration selects which conversation to resume.
+</div>
+
+<h2>5. Memory architecture</h2>
+<p>Memory is not automatic. Every tier is a deliberate decision with cost and latency implications.</p>
+<div class="flow">
+<svg viewBox="0 0 960 350" width="100%" role="img" aria-label="Five memory tiers with speed and AWS services" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <text x="60" y="20" fill="#9da7b3" font-size="11" letter-spacing="1">MEMORY TIER</text>
+  <text x="690" y="20" fill="#9da7b3" font-size="11" letter-spacing="1">SPEED</text>
+  <text x="800" y="20" fill="#9da7b3" font-size="11" letter-spacing="1">AWS SERVICES (MODULE)</text>
+  <g font-size="12">
+    <rect x="10" y="30" width="670" height="56" rx="8" fill="#1c2330" stroke="#30363d"/><circle cx="36" cy="58" r="13" fill="#1f6feb"/><text x="36" y="63" fill="#fff" text-anchor="middle">1</text>
+    <text x="60" y="54" fill="#e6edf3" font-weight="600">In-context</text><text x="60" y="72" fill="#9da7b3" font-size="10">Within the active context window. Fastest. Ephemeral, cleared when the session ends.</text>
+    <rect x="690" y="34" width="90" height="48" rx="8" fill="#1f6feb"/><text x="735" y="63" fill="#fff" text-anchor="middle">Instant</text>
+    <rect x="790" y="34" width="160" height="48" rx="8" fill="#0d2238" stroke="#30363d"/><text x="870" y="62" fill="#e6edf3" font-size="10" text-anchor="middle">Included in every LLM call</text>
+    <rect x="10" y="94" width="670" height="56" rx="8" fill="#1c2330" stroke="#30363d"/><circle cx="36" cy="122" r="13" fill="#0ea5e9"/><text x="36" y="127" fill="#fff" text-anchor="middle">2</text>
+    <text x="60" y="118" fill="#e6edf3" font-weight="600">External / vector</text><text x="60" y="136" fill="#9da7b3" font-size="10">Retrieved by semantic search (RAG). Survives across sessions and agents.</text>
+    <rect x="690" y="98" width="90" height="48" rx="8" fill="#0ea5e9"/><text x="735" y="127" fill="#fff" text-anchor="middle">Low</text>
+    <rect x="790" y="98" width="160" height="48" rx="8" fill="#0d2238" stroke="#30363d"/><text x="870" y="119" fill="#e6edf3" font-size="10" text-anchor="middle">Bedrock Knowledge Bases</text><text x="870" y="134" fill="#e6edf3" font-size="10" text-anchor="middle">DynamoDB · Aurora</text>
+    <rect x="10" y="158" width="670" height="56" rx="8" fill="#1c2330" stroke="#30363d"/><circle cx="36" cy="186" r="13" fill="#ff7b3a"/><text x="36" y="191" fill="#fff" text-anchor="middle">3</text>
+    <text x="60" y="182" fill="#e6edf3" font-weight="600">Episodic</text><text x="60" y="200" fill="#9da7b3" font-size="10">Structured action logs: past tool calls and outcomes, so agents avoid repeating mistakes.</text>
+    <rect x="690" y="162" width="90" height="48" rx="8" fill="#ff7b3a"/><text x="735" y="191" fill="#fff" text-anchor="middle">Medium</text>
+    <rect x="790" y="162" width="160" height="48" rx="8" fill="#0d2238" stroke="#30363d"/><text x="870" y="191" fill="#e6edf3" font-size="10" text-anchor="middle">DynamoDB · S3</text>
+    <rect x="10" y="222" width="670" height="56" rx="8" fill="#1c2330" stroke="#30363d"/><circle cx="36" cy="250" r="13" fill="#c026d3"/><text x="36" y="255" fill="#fff" text-anchor="middle">4</text>
+    <text x="60" y="246" fill="#e6edf3" font-weight="600">Semantic</text><text x="60" y="264" fill="#9da7b3" font-size="10">Domain knowledge: documents, facts, entity relationships. Retrieved by embedding similarity.</text>
+    <rect x="690" y="226" width="90" height="48" rx="8" fill="#c026d3"/><text x="735" y="255" fill="#fff" text-anchor="middle">Medium</text>
+    <rect x="790" y="226" width="160" height="48" rx="8" fill="#0d2238" stroke="#30363d"/><text x="870" y="247" fill="#e6edf3" font-size="10" text-anchor="middle">Bedrock Knowledge Bases</text><text x="870" y="262" fill="#e6edf3" font-size="10" text-anchor="middle">OpenSearch</text>
+    <rect x="10" y="286" width="670" height="56" rx="8" fill="#1c2330" stroke="#30363d"/><circle cx="36" cy="314" r="13" fill="#7c3aed"/><text x="36" y="319" fill="#fff" text-anchor="middle">5</text>
+    <text x="60" y="310" fill="#e6edf3" font-weight="600">Graph state (typed dict + checkpointer)</text><text x="60" y="328" fill="#9da7b3" font-size="10">The workflow's shared memory, persisted per turn for pause-and-resume and time-travel debugging.</text>
+    <rect x="690" y="290" width="90" height="48" rx="8" fill="#7c3aed"/><text x="735" y="319" fill="#fff" text-anchor="middle">Low</text>
+    <rect x="790" y="290" width="160" height="48" rx="8" fill="#0d2238" stroke="#30363d"/><text x="870" y="319" fill="#e6edf3" font-size="10" text-anchor="middle">DynamoDB · S3 checkpoints</text>
+  </g>
+</svg>
+<div class="fig">Fig 6. Five memory tiers. Services are those named in the module; this standard's memory component covers the managed AgentCore approach.</div>
+</div>
+
+<div class="flow">
+<svg viewBox="0 0 960 330" width="100%" role="img" aria-label="Short-term and long-term memory flows" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="b6" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <rect x="390" y="8" width="180" height="36" rx="6" fill="#1f6feb" opacity="0.85"/><text x="480" y="31" fill="#fff" font-size="13" text-anchor="middle">Agent (graph)</text>
+  <line x1="430" y1="44" x2="250" y2="70" stroke="#58a6ff" stroke-width="2" marker-end="url(#b6)"/><line x1="530" y1="44" x2="710" y2="70" stroke="#58a6ff" stroke-width="2" marker-end="url(#b6)"/>
+  <rect x="20" y="72" width="460" height="140" rx="10" fill="#1c2330" stroke="#ffa657"/><text x="36" y="94" fill="#ffa657" font-size="13" font-weight="600">Short-term memory (within a session)</text>
+  <g font-size="11"><rect x="40" y="108" width="130" height="40" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="105" y="125" fill="#e6edf3" text-anchor="middle">Buffer</text><text x="105" y="139" fill="#9da7b3" font-size="10" text-anchor="middle">full history</text>
+  <rect x="185" y="108" width="130" height="40" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="250" y="125" fill="#e6edf3" text-anchor="middle">Window</text><text x="250" y="139" fill="#9da7b3" font-size="10" text-anchor="middle">last k turns</text>
+  <rect x="330" y="108" width="130" height="40" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="395" y="125" fill="#e6edf3" text-anchor="middle">Summary</text><text x="395" y="139" fill="#9da7b3" font-size="10" text-anchor="middle">compressed</text></g>
+  <rect x="140" y="160" width="220" height="40" rx="6" fill="#161b22" stroke="#7c3aed"/><text x="250" y="184" fill="#a78bfa" font-size="12" text-anchor="middle">Checkpointer (state persistence)</text>
+  <rect x="20" y="226" width="460" height="40" rx="6" fill="#161b22" stroke="#30363d"/><text x="250" y="251" fill="#e6edf3" font-size="12" text-anchor="middle">Resume the conversation at any time</text>
+  <line x1="250" y1="200" x2="250" y2="224" stroke="#58a6ff" stroke-width="2" marker-end="url(#b6)"/>
+  <rect x="500" y="72" width="440" height="140" rx="10" fill="#1c2330" stroke="#3fb950"/><text x="516" y="94" fill="#3fb950" font-size="13" font-weight="600">Long-term memory (across sessions)</text>
+  <g font-size="11"><rect x="520" y="108" width="190" height="40" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="615" y="125" fill="#e6edf3" text-anchor="middle">Vector store</text><text x="615" y="139" fill="#9da7b3" font-size="10" text-anchor="middle">semantic search</text>
+  <rect x="725" y="108" width="195" height="40" rx="6" fill="#161b22" stroke="#d2a8ff"/><text x="822" y="125" fill="#e6edf3" text-anchor="middle">Key-value store</text><text x="822" y="139" fill="#9da7b3" font-size="10" text-anchor="middle">structured facts</text></g>
+  <rect x="580" y="160" width="280" height="40" rx="6" fill="#161b22" stroke="#30363d"/><text x="720" y="184" fill="#e6edf3" font-size="12" text-anchor="middle">Vector database (FAISS, Chroma, Pinecone, Milvus)</text>
+  <rect x="500" y="226" width="440" height="40" rx="6" fill="#161b22" stroke="#30363d"/><text x="720" y="251" fill="#e6edf3" font-size="12" text-anchor="middle">Recall relevant context across sessions</text>
+  <line x1="720" y1="212" x2="720" y2="224" stroke="#58a6ff" stroke-width="2"/>
+  <text x="480" y="305" fill="#9da7b3" font-size="11" text-anchor="middle">Bounded strategies (window, summary) prevent overflow; a full history can exceed the context window and fail.</text>
+</svg>
+<div class="fig">Fig 7. Short-term memory is part of state and checkpointed; long-term memory is external and searched.</div>
+</div>
+<table>
+  <tr><th></th><th>Short-term</th><th>Long-term</th></tr>
+  <tr><td>Scope</td><td>One session / thread</td><td>Across sessions and conversation threads</td></tr>
+  <tr><td>Strategies</td><td>Buffer (full), window (last k turns), summary (compressed)</td><td>Vector store (retrieve by meaning), key-value store (structured facts)</td></tr>
+  <tr><td>Persistence</td><td>Checkpointer, enabling resume</td><td>Vector or key-value database; recall on demand</td></tr>
+  <tr><td>Main risk</td><td>Overflowing the context window (buffer)</td><td>Retrieval quality, stale or cross-boundary data</td></tr>
+</table>
+
+<h2>6. Context engineering</h2>
+<div class="flow">
+<svg viewBox="0 0 960 300" width="100%" role="img" aria-label="What belongs in the context window and four techniques to manage it" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="b7" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <rect x="10" y="10" width="370" height="280" rx="10" fill="#0d2238" stroke="#58a6ff"/>
+  <text x="26" y="34" fill="#58a6ff" font-size="12" letter-spacing="1">WHAT BELONGS IN THE WINDOW</text>
+  <g font-size="11" fill="#e6edf3">
+    <text x="26" y="66">System prompt: role, constraints,</text><text x="26" y="82">tool-usage instructions</text>
+    <text x="26" y="112">Conversation history, summarized after N turns</text>
+    <text x="26" y="142">Tool schemas: only those relevant to this step</text>
+    <text x="26" y="172">RAG results: top-k only, not all-k</text>
+    <text x="26" y="202">Current task state (the typed state)</text>
+  </g>
+  <text x="26" y="248" fill="#f0883e" font-size="11">Problem: tool results accumulate each iteration.</text><text x="26" y="264" fill="#f0883e" font-size="11">Unmanaged bloat degrades quality and inflates cost.</text>
+  <line x1="380" y1="150" x2="410" y2="150" stroke="#58a6ff" stroke-width="2" marker-end="url(#b7)"/>
+  <g font-size="11">
+    <rect x="414" y="10" width="536" height="62" rx="8" fill="#1c2330" stroke="#30363d"/><text x="430" y="32" fill="#e6edf3" font-weight="600" font-size="13">Summarization</text><text x="430" y="50" fill="#9da7b3">After N turns compress history into a summary; keep the full history in a store</text><text x="430" y="64" fill="#9da7b3">and inject only the summary.</text>
+    <rect x="414" y="80" width="536" height="62" rx="8" fill="#1c2330" stroke="#30363d"/><text x="430" y="102" fill="#e6edf3" font-weight="600" font-size="13">Selective retrieval</text><text x="430" y="120" fill="#9da7b3">Never dump the knowledge base into context. Retrieve only the 3 to 5 most</text><text x="430" y="134" fill="#9da7b3">relevant chunks per step.</text>
+    <rect x="414" y="150" width="536" height="62" rx="8" fill="#1c2330" stroke="#30363d"/><text x="430" y="172" fill="#e6edf3" font-weight="600" font-size="13">Scratchpad trimming</text><text x="430" y="190" fill="#9da7b3">Chain-of-thought is verbose. Truncate or drop intermediate reasoning before</text><text x="430" y="204" fill="#9da7b3">injecting tool results into the next iteration.</text>
+    <rect x="414" y="220" width="536" height="62" rx="8" fill="#1c2330" stroke="#30363d"/><text x="430" y="242" fill="#e6edf3" font-weight="600" font-size="13">Token budget alerts</text><text x="430" y="260" fill="#9da7b3">Track usage per turn. A soft quota at 80% of the window triggers summary</text><text x="430" y="274" fill="#9da7b3">compression before a hard limit is hit.</text>
+  </g>
+</svg>
+<div class="fig">Fig 8. Every token in the window is a design decision, not a default.</div>
+</div>
+<div class="callout">
+  <span class="label">Module text: sub-agents as a context tool</span>
+  When a task would blow past the window, delegate it to a sub-agent. The sub-agent consumes its own context doing the work and reports back only what matters, so the main agent keeps its context clean.
+</div>
+
+<h2>7. Designing reliable tools</h2>
+<p>Tool quality determines agent quality. A well-designed tool is deterministic, scoped, and returns structured results the agent can reason about.</p>
+<div class="flow">
+<svg viewBox="0 0 960 215" width="100%" role="img" aria-label="Five properties of a reliable tool" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="b8" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#9da7b3"/></marker></defs>
+  <g font-size="10">
+    <rect x="10" y="10" width="176" height="195" rx="10" fill="#1c2330" stroke="#1f6feb" stroke-width="2"/><circle cx="98" cy="34" r="13" fill="#1f6feb"/><text x="98" y="39" fill="#fff" font-size="12" text-anchor="middle">1</text>
+    <text x="98" y="68" fill="#58a6ff" font-size="13" font-weight="600" text-anchor="middle">The contract</text>
+    <text x="22" y="92" fill="#9da7b3">Name, plain-English</text><text x="22" y="106" fill="#9da7b3">description, JSON</text><text x="22" y="120" fill="#9da7b3">parameter schema, typed</text><text x="22" y="134" fill="#9da7b3">return or structured error.</text><text x="22" y="164" fill="#9da7b3">Many SDKs generate the</text><text x="22" y="178" fill="#9da7b3">schema from type hints.</text>
+    <rect x="196" y="10" width="176" height="195" rx="10" fill="#1c2330" stroke="#0ea5e9" stroke-width="2"/><circle cx="284" cy="34" r="13" fill="#0ea5e9"/><text x="284" y="39" fill="#fff" font-size="12" text-anchor="middle">2</text>
+    <text x="284" y="68" fill="#38bdf8" font-size="13" font-weight="600" text-anchor="middle">Idempotency</text>
+    <text x="208" y="92" fill="#9da7b3">Agent loops retry on</text><text x="208" y="106" fill="#9da7b3">failure. State-mutating</text><text x="208" y="120" fill="#9da7b3">tools must be safe to</text><text x="208" y="134" fill="#9da7b3">call twice.</text><text x="208" y="164" fill="#9da7b3">Conditional writes, dedup</text><text x="208" y="178" fill="#9da7b3">IDs, idempotency keys.</text>
+    <rect x="382" y="10" width="176" height="195" rx="10" fill="#1c2330" stroke="#ff7b3a" stroke-width="2"/><circle cx="470" cy="34" r="13" fill="#ff7b3a"/><text x="470" y="39" fill="#fff" font-size="12" text-anchor="middle">3</text>
+    <text x="470" y="68" fill="#ffa657" font-size="13" font-weight="600" text-anchor="middle">Error design</text>
+    <text x="394" y="92" fill="#9da7b3">Return structured</text><text x="394" y="106" fill="#9da7b3">errors, never raw stack</text><text x="394" y="120" fill="#9da7b3">traces. Include:</text><text x="394" y="140" fill="#9da7b3">error_code, message,</text><text x="394" y="154" fill="#9da7b3">retry hint, escalate</text><text x="394" y="168" fill="#9da7b3">flag (true if</text><text x="394" y="182" fill="#9da7b3">unrecoverable).</text>
+    <rect x="568" y="10" width="176" height="195" rx="10" fill="#1c2330" stroke="#c026d3" stroke-width="2"/><circle cx="656" cy="34" r="13" fill="#c026d3"/><text x="656" y="39" fill="#fff" font-size="12" text-anchor="middle">4</text>
+    <text x="656" y="68" fill="#e879f9" font-size="13" font-weight="600" text-anchor="middle">Security</text>
+    <text x="580" y="92" fill="#9da7b3">Least-privilege IAM per</text><text x="580" y="106" fill="#9da7b3">tool. Scope each tool</text><text x="580" y="120" fill="#9da7b3">server to exactly the</text><text x="580" y="134" fill="#9da7b3">resources it needs.</text><text x="580" y="164" fill="#9da7b3">Agents hold no admin</text><text x="580" y="178" fill="#9da7b3">credentials.</text>
+    <rect x="754" y="10" width="196" height="195" rx="10" fill="#1c2330" stroke="#7c3aed" stroke-width="2"/><circle cx="852" cy="34" r="13" fill="#7c3aed"/><text x="852" y="39" fill="#fff" font-size="12" text-anchor="middle">5</text>
+    <text x="852" y="68" fill="#a78bfa" font-size="13" font-weight="600" text-anchor="middle">Observability</text>
+    <text x="766" y="92" fill="#9da7b3">Every call emits: name,</text><text x="766" y="106" fill="#9da7b3">input parameters, result</text><text x="766" y="120" fill="#9da7b3">status, latency (ms),</text><text x="766" y="134" fill="#9da7b3">correlation ID.</text><text x="766" y="164" fill="#9da7b3">Hosted tool platforms can</text><text x="766" y="178" fill="#9da7b3">capture this automatically.</text>
+  </g>
+</svg>
+<div class="fig">Fig 9. The five properties of a reliable tool.</div>
+</div>
+<table>
+  <tr><th>Property</th><th>Rule</th><th>Failure it prevents</th></tr>
+  <tr><td>Contract</td><td>Explicit schema, typed result</td><td>Wrong or malformed calls; model guessing parameters</td></tr>
+  <tr><td>Idempotency</td><td>Mutating tools safe to repeat</td><td>Double writes when the loop retries</td></tr>
+  <tr><td>Error design</td><td>Structured error with retry hint and escalate flag</td><td>Agent looping on opaque failures; leaked internals</td></tr>
+  <tr><td>Security</td><td>Least privilege per tool, scoped at the tool server, not the agent</td><td>Blast radius when a tool or prompt is abused</td></tr>
+  <tr><td>Observability</td><td>Uniform per-call telemetry with correlation ID</td><td>Undebuggable multi-step failures</td></tr>
+</table>
+
+<h2>8. Production patterns</h2>
+<table>
+  <tr><th>Pattern</th><th>What it does</th><th>Implementation</th><th>Pillar</th></tr>
+  <tr><td>Error handling</td><td>Catch tool failures gracefully</td><td>Wrap tool calls in try/except; pass the error back to the LLM as an observation</td><td><span class="pill">Reliability</span></td></tr>
+  <tr><td>Retry with backoff</td><td>Handle transient failures</td><td>Exponential backoff with jitter on model API calls; use the SDK's built-in retry configuration</td><td><span class="pill">Reliability</span></td></tr>
+  <tr><td>Timeout management</td><td>Prevent infinite loops</td><td>Maximum iterations per loop; wall-clock timeouts</td><td><span class="pill">Reliability</span></td></tr>
+  <tr><td>Observability</td><td>Understand agent behavior</td><td>Agent tracing, CloudWatch metrics, model invocation logging</td><td><span class="pill">Operational Excellence</span></td></tr>
+  <tr><td>Human in the loop</td><td>Safety net for high-stakes actions</td><td>Graph interrupt pauses execution for human approval</td><td><span class="pill">Security</span></td></tr>
+  <tr><td>Guardrails</td><td>Prevent harmful or off-topic output</td><td>Managed guardrails for content filtering, PII redaction, topic control</td><td><span class="pill">Security</span></td></tr>
+  <tr><td>Cost controls</td><td>Manage inference spend</td><td>Monitor token usage; use smaller models for simple subtasks; plan provisioned model capacity</td><td><span class="pill">Cost Optimization</span></td></tr>
+</table>
+<div class="callout warn">
+  <span class="label">Verify before adopting</span>
+  Service and product names in the implementation column come from the module. Confirm current capability, naming and pricing against AWS documentation before building (for example, which memory service or provisioned-capacity option fits your throughput).
+</div>
+
+<h2>9. Protocol detail worth keeping (module text)</h2>
+<table>
+  <tr><th>Protocol</th><th>Structure</th><th>Design relevance</th></tr>
+  <tr><td>MCP</td><td>Host application (contains the LLM) → MCP client → MCP server. Servers expose three primitives: <b>tools</b> (executable functions), <b>resources</b> (files and data), <b>prompts</b> (templated instructions). JSON-RPC 2.0 messages; local transport via STDIO, remote via HTTP.</td><td>Solves the N×M integration problem: one client reaches many servers. Scope permissions at the server.</td></tr>
+  <tr><td>A2A</td><td><b>Agent cards</b> (JSON descriptors of capabilities, endpoints, requirements); task lifecycle states; synchronous, streaming and asynchronous push interaction; opaque execution (agents collaborate without sharing internal reasoning).</td><td>MCP connects an agent to tools; A2A connects an agent to other agents.</td></tr>
+</table>
+
+<h2>10. Design checklist (distilled)</h2>
+<ul class="checks">
+  <li>The five blocks are identified for the agent: model, tools, memory tiers, state schema, orchestrator.</li>
+  <li>The orchestration layer validates every tool request and checkpoints after tool steps.</li>
+  <li>Orchestration pattern chosen deliberately (centralized, hierarchical, handoff, group chat) with the reason recorded.</li>
+  <li>State is typed; a durable, database-backed checkpointer is configured for production (not in-memory).</li>
+  <li>Each memory tier in use is justified by need, speed and cost; short-term memory is bounded (window or summary).</li>
+  <li>Context budget defined: what enters the window, top-k limits, summarization trigger, 80% soft-quota alert.</li>
+  <li>Every tool has a schema, is idempotent if it mutates state, returns structured errors, is least-privilege, and emits per-call telemetry.</li>
+  <li>Loop limits set: maximum iterations and wall-clock timeout; retries use backoff with jitter.</li>
+  <li>High-stakes actions have an approval interrupt; guardrails attached for content, PII and topic control.</li>
+  <li>Token usage is monitored, with model tiering for simple subtasks.</li>
+</ul>
+
+<h2>11. Sources</h2>
+<ul>
+  <li>AWS Marketplace, AI agent learning series, Module 2: <i>AI agent frameworks and building blocks</i>. <code>https://aws.amazon.com/marketplace/build-learn/ai-agent-learning-series/agent-frameworks-building-blocks</code></li>
+  <li>Figures 1 to 9 are redrawn from the module's diagrams and tables; wording is paraphrased. Fig 3 is cropped in the source; its last part is marked as inferred.</li>
+</ul>
+
+<div class="nav">
+  <span><a href="module-01-introduction-to-ai-agents.html">← Module 1</a> · <a href="README.md">Modules index</a></span>
+  <span>Next: Module 3, Agent evaluation and decision engines</span>
+</div>
+
+<footer class="doc">
+  AI-PLATFORM · Module notes · Module 2 of 14. Generic guidance; no use-case-specific content.
+</footer>
+
+</div>
+</body>
+</html>

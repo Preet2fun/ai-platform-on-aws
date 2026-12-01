@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Module 1 — Introduction to AI Agents</title>
+<link rel="stylesheet" href="assets/notes.css" />
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc">
+  <div class="crumbs">AI-PLATFORM · Module notes · Foundations</div>
+  <h1>Module 1 — Introduction to AI Agents</h1>
+  <div class="sub">What an agent is, what an agentic system is made of, which patterns exist, and the Design → Develop → Evaluate lifecycle.</div>
+  <div class="meta">
+    <span><b>Series:</b> AWS Marketplace AI agent learning series (14 modules)</span>
+    <span><b>Scope:</b> use-case-agnostic</span>
+    <span><b>Basis:</b> module diagrams + module text</span>
+  </div>
+</header>
+
+<h2>0. Takeaways</h2>
+<ul>
+  <li>An <b>agent</b> pursues a goal in a <b>think → act → observe</b> loop until the goal is achieved, deferred, or escalated. A basic LLM call is one prompt, one answer, with a human steering every step.</li>
+  <li>Every agentic system is built from three capability sets: <b>reasoning</b> (LLMs), <b>tools</b> (interfaces to the outside world), and <b>orchestration</b> (loop, context, state, routing, errors).</li>
+  <li>Four patterns cover most designs: <b>single-agent loop</b>, <b>supervisor–worker</b>, <b>parallel / swarm</b>, <b>human in the loop</b>. Pick by how structured the workflow is and how sensitive the actions are.</li>
+  <li><b>MCP</b> standardizes agent ↔ tool/data contracts. <b>A2A</b> standardizes agent ↔ agent contracts.</li>
+  <li>Production readiness spans <b>13 capability domains</b>. Reasoning is only one of them; identity, observability, guardrails, cost and lifecycle are the others that decide whether an agent survives production.</li>
+  <li>Define objective, success criteria, boundaries, minimal tools and failure modes <b>before</b> building. Evaluate continuously, because outputs are probabilistic.</li>
+</ul>
+
+<h2>1. Agent versus basic LLM call</h2>
+<div class="flow">
+<svg viewBox="0 0 960 330" width="100%" role="img" aria-label="Request-response pattern versus think-act-observe loop" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs>
+    <marker id="a1" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker>
+  </defs>
+  <rect x="10" y="10" width="440" height="310" rx="10" fill="#1c2330" stroke="#30363d"/>
+  <text x="30" y="38" fill="#e6edf3" font-size="14" font-weight="600">Basic LLM: request-response</text>
+  <rect x="50" y="60" width="360" height="52" rx="8" fill="#161b22" stroke="#30363d"/>
+  <text x="64" y="82" fill="#e6edf3" font-size="12">User input</text>
+  <text x="64" y="100" fill="#9da7b3" font-size="11">"Summarize this document"</text>
+  <line x1="230" y1="112" x2="230" y2="138" stroke="#58a6ff" stroke-width="2" marker-end="url(#a1)"/>
+  <rect x="50" y="140" width="360" height="52" rx="8" fill="#161b22" stroke="#30363d"/>
+  <text x="64" y="162" fill="#e6edf3" font-size="12">LLM inference</text>
+  <text x="64" y="180" fill="#9da7b3" font-size="11">single pass: one prompt, one output</text>
+  <line x1="230" y1="192" x2="230" y2="218" stroke="#58a6ff" stroke-width="2" marker-end="url(#a1)"/>
+  <rect x="50" y="220" width="360" height="52" rx="8" fill="#161b22" stroke="#30363d"/>
+  <text x="64" y="242" fill="#e6edf3" font-size="12">Response</text>
+  <text x="64" y="260" fill="#9da7b3" font-size="11">text output, or a request for more data</text>
+  <text x="230" y="302" fill="#f0883e" font-size="12" text-anchor="middle">A human must guide every step.</text>
+
+  <rect x="470" y="10" width="480" height="310" rx="10" fill="#1c2330" stroke="#30363d"/>
+  <text x="490" y="38" fill="#e6edf3" font-size="14" font-weight="600">Agent: think-act-observe loop</text>
+  <rect x="490" y="56" width="440" height="44" rx="8" fill="#161b22" stroke="#30363d"/>
+  <text x="504" y="75" fill="#e6edf3" font-size="12">Goal (multi-step)</text>
+  <text x="504" y="91" fill="#9da7b3" font-size="11">"Scan my inbox for urgent tasks, add them to my to-do list, reply with an ETA"</text>
+  <path d="M580 150 Q700 112 830 150" fill="none" stroke="#58a6ff" stroke-width="2" marker-end="url(#a1)"/>
+  <path d="M830 218 Q700 256 580 218" fill="none" stroke="#58a6ff" stroke-width="2" marker-end="url(#a1)"/>
+  <rect x="500" y="150" width="130" height="68" rx="8" fill="#1f6feb" opacity="0.85"/>
+  <text x="565" y="176" fill="#fff" font-size="13" font-weight="600" text-anchor="middle">Think</text>
+  <text x="565" y="195" fill="#dbe9ff" font-size="10" text-anchor="middle">plan steps to</text>
+  <text x="565" y="208" fill="#dbe9ff" font-size="10" text-anchor="middle">reach the goal</text>
+  <rect x="660" y="150" width="130" height="68" rx="8" fill="#1f6feb" opacity="0.85"/>
+  <text x="725" y="176" fill="#fff" font-size="13" font-weight="600" text-anchor="middle">Act</text>
+  <text x="725" y="195" fill="#dbe9ff" font-size="10" text-anchor="middle">invoke a tool,</text>
+  <text x="725" y="208" fill="#dbe9ff" font-size="10" text-anchor="middle">call another agent</text>
+  <rect x="820" y="150" width="110" height="68" rx="8" fill="#1f6feb" opacity="0.85"/>
+  <text x="875" y="176" fill="#fff" font-size="13" font-weight="600" text-anchor="middle">Observe</text>
+  <text x="875" y="195" fill="#dbe9ff" font-size="10" text-anchor="middle">process the</text>
+  <text x="875" y="208" fill="#dbe9ff" font-size="10" text-anchor="middle">result</text>
+  <line x1="630" y1="184" x2="658" y2="184" stroke="#fff" stroke-width="2" marker-end="url(#a1)"/>
+  <line x1="790" y1="184" x2="818" y2="184" stroke="#fff" stroke-width="2" marker-end="url(#a1)"/>
+  <text x="710" y="290" fill="#3fb950" font-size="12" text-anchor="middle">Loop until the goal is achieved, deferred, or escalated.</text>
+</svg>
+<div class="fig">Fig 1. The two patterns. Redrawn from the module diagram.</div>
+</div>
+<table>
+  <tr><th></th><th>Basic LLM</th><th>Agent</th></tr>
+  <tr><td>Control</td><td>Human drives each step</td><td>Agent plans and sequences its own steps</td></tr>
+  <tr><td>Interaction</td><td>One prompt, one output</td><td>Repeated think / act / observe cycles</td></tr>
+  <tr><td>Ends when</td><td>Response is returned</td><td>Goal is achieved, deferred, or escalated</td></tr>
+  <tr><td>Can change external state</td><td>No, it only returns information</td><td>Yes, through tools</td></tr>
+</table>
+<div class="callout warn">
+  <span class="label">Design consequence</span>
+  Because the loop acts without a human per step, an early mistake propagates through later steps. Safeguards (identity, guardrails, observability, evaluation) have to exist from the start, not be added later.
+</div>
+
+<h2>2. What an agentic system is made of</h2>
+<div class="flow">
+<svg viewBox="0 0 960 300" width="100%" role="img" aria-label="Reasoning, tools and orchestration composition" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="a2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <rect x="20" y="14" width="920" height="272" rx="14" fill="#161b22" stroke="#d2a8ff" stroke-width="2"/>
+  <text x="40" y="42" fill="#d2a8ff" font-size="14" font-weight="600">Orchestration: control and coordination</text>
+  <text x="40" y="62" fill="#9da7b3" font-size="11">runs the loop · assembles and manages context · routes to specialized agents · tracks state · handles errors</text>
+  <rect x="60" y="100" width="300" height="150" rx="12" fill="#1c2330" stroke="#58a6ff" stroke-width="2"/>
+  <text x="210" y="130" fill="#58a6ff" font-size="14" font-weight="600" text-anchor="middle">Reasoning</text>
+  <text x="210" y="152" fill="#e6edf3" font-size="12" text-anchor="middle">one or more LLMs</text>
+  <text x="210" y="176" fill="#9da7b3" font-size="11" text-anchor="middle">interpret goals · decompose tasks</text>
+  <text x="210" y="192" fill="#9da7b3" font-size="11" text-anchor="middle">evaluate options · generate plans</text>
+  <text x="210" y="208" fill="#9da7b3" font-size="11" text-anchor="middle">decide which tool to call</text>
+  <rect x="600" y="100" width="300" height="150" rx="12" fill="#1c2330" stroke="#ffa657" stroke-width="2"/>
+  <text x="750" y="130" fill="#ffa657" font-size="14" font-weight="600" text-anchor="middle">Tools</text>
+  <text x="750" y="152" fill="#e6edf3" font-size="12" text-anchor="middle">interface to external capabilities</text>
+  <text x="750" y="176" fill="#9da7b3" font-size="11" text-anchor="middle">functions the agent calls to</text>
+  <text x="750" y="192" fill="#9da7b3" font-size="11" text-anchor="middle">retrieve information or act</text>
+  <text x="750" y="208" fill="#9da7b3" font-size="11" text-anchor="middle">schemas map actions to systems</text>
+  <line x1="362" y1="150" x2="598" y2="150" stroke="#58a6ff" stroke-width="2" marker-end="url(#a2)"/>
+  <line x1="598" y1="200" x2="362" y2="200" stroke="#58a6ff" stroke-width="2" marker-end="url(#a2)"/>
+  <text x="480" y="142" fill="#9da7b3" font-size="11" text-anchor="middle">tool call</text>
+  <text x="480" y="220" fill="#9da7b3" font-size="11" text-anchor="middle">tool result</text>
+</svg>
+<div class="fig">Fig 2. The three capability sets. Orchestration wraps reasoning and tools.</div>
+</div>
+<table>
+  <tr><th>Capability set</th><th>Responsibility</th><th>Typical AWS-side mapping (module text)</th></tr>
+  <tr><td>Reasoning</td><td>Interpret goals, decompose tasks, evaluate options, produce plans, call tools</td><td>Foundation models through a managed model service</td></tr>
+  <tr><td>Tools</td><td>Retrieve information or perform actions via schemas that map to external systems</td><td>Managed services: data stores, messaging, execution environments</td></tr>
+  <tr><td>Orchestration</td><td>Run the loop, manage context, route to specialist agents, track state, handle errors</td><td>Managed runtime hosting agent logic, state in data stores, async coordination via messaging</td></tr>
+</table>
+<div class="callout">
+  <span class="label">From the module text (not in the diagrams)</span>
+  <ul>
+    <li><b>Agent vs agentic system.</b> An agent is one goal-directed component. An agentic system is the environment around agents: orchestration, tooling, identity, policies, evaluation. Agents are easy to prototype; the system is what makes them production-capable.</li>
+    <li><b>Context window.</b> Instructions, user input, retrieved data, tool output and history all compete for a limited window. Managing what goes in is called <i>context engineering</i>. Larger windows add latency and cost.</li>
+    <li><b>Memory</b> lives in external stores, not in the model. Short-term memory holds state within a task or session; long-term memory carries across interactions. The orchestration layer decides what is retrieved and when.</li>
+  </ul>
+</div>
+
+<h3>Tools and data: what agents can reach</h3>
+<p>Tools let the agent act on the world; data grounds it in current facts rather than model inference alone.</p>
+<table>
+  <tr><th>Tool category</th><th>Examples</th></tr>
+  <tr><td>Data and retrieval</td><td>Vector search / RAG over a knowledge base; SQL and NoSQL queries; document parsing and indexing; web search APIs</td></tr>
+  <tr><td>Execution and action</td><td>REST / GraphQL calls; code execution environments; shell / CLI commands; file system operations</td></tr>
+  <tr><td>Communication</td><td>Email and messaging; Slack / Teams; webhooks; notification services</td></tr>
+  <tr><td>Orchestration</td><td>Spawning sub-agents; workflow triggers (for example Step Functions); function invocations (for example Lambda); human approval requests</td></tr>
+</table>
+
+<h2>3. Design patterns</h2>
+<div class="flow">
+<svg viewBox="0 0 960 440" width="100%" role="img" aria-label="Four agent design patterns" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="a3" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <!-- Single agent -->
+  <rect x="10" y="10" width="465" height="205" rx="10" fill="#1c2330" stroke="#30363d"/>
+  <text x="28" y="36" fill="#e6edf3" font-size="14" font-weight="600">Single-agent loop</text>
+  <rect x="190" y="75" width="110" height="52" rx="8" fill="#1f6feb" opacity="0.85"/>
+  <text x="245" y="106" fill="#fff" font-size="13" text-anchor="middle">Agent</text>
+  <path d="M215 75 C190 40 300 40 275 75" fill="none" stroke="#58a6ff" stroke-width="2" marker-end="url(#a3)"/>
+  <rect x="340" y="82" width="110" height="38" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="395" y="106" fill="#9da7b3" font-size="11" text-anchor="middle">limited toolset</text>
+  <line x1="300" y1="101" x2="338" y2="101" stroke="#58a6ff" stroke-width="2" marker-end="url(#a3)"/>
+  <text x="28" y="170" fill="#9da7b3" font-size="11">One agent, one loop, one goal. Simplest to build, debug, maintain.</text>
+  <text x="28" y="190" fill="#3fb950" font-size="11">Use when: boundaries are clear, one knowledge domain, limited tools.</text>
+  <!-- Supervisor -->
+  <rect x="485" y="10" width="465" height="205" rx="10" fill="#1c2330" stroke="#30363d"/>
+  <text x="503" y="36" fill="#e6edf3" font-size="14" font-weight="600">Supervisor-worker</text>
+  <rect x="650" y="52" width="140" height="40" rx="8" fill="#1f6feb" opacity="0.85"/>
+  <text x="720" y="77" fill="#fff" font-size="12" text-anchor="middle">Supervisor</text>
+  <rect x="520" y="125" width="110" height="32" rx="6" fill="#161b22" stroke="#58a6ff"/>
+  <text x="575" y="145" fill="#e6edf3" font-size="11" text-anchor="middle">Worker A</text>
+  <rect x="665" y="125" width="110" height="32" rx="6" fill="#161b22" stroke="#58a6ff"/>
+  <text x="720" y="145" fill="#e6edf3" font-size="11" text-anchor="middle">Worker B</text>
+  <rect x="810" y="125" width="110" height="32" rx="6" fill="#161b22" stroke="#58a6ff"/>
+  <text x="865" y="145" fill="#e6edf3" font-size="11" text-anchor="middle">Worker C</text>
+  <line x1="690" y1="92" x2="590" y2="123" stroke="#58a6ff" stroke-width="2" marker-end="url(#a3)"/>
+  <line x1="720" y1="92" x2="720" y2="123" stroke="#58a6ff" stroke-width="2" marker-end="url(#a3)"/>
+  <line x1="750" y1="92" x2="850" y2="123" stroke="#58a6ff" stroke-width="2" marker-end="url(#a3)"/>
+  <text x="503" y="180" fill="#9da7b3" font-size="11">Coordinator delegates to specialists, tasks run in sequence.</text>
+  <text x="503" y="198" fill="#3fb950" font-size="11">Use when: multi-domain knowledge, structured workflows.</text>
+  <!-- Swarm -->
+  <rect x="10" y="225" width="465" height="205" rx="10" fill="#1c2330" stroke="#30363d"/>
+  <text x="28" y="251" fill="#e6edf3" font-size="14" font-weight="600">Parallel / swarm</text>
+  <rect x="200" y="272" width="90" height="30" rx="6" fill="#1f6feb" opacity="0.85"/>
+  <text x="245" y="292" fill="#fff" font-size="11" text-anchor="middle">Agent 1</text>
+  <rect x="120" y="340" width="90" height="30" rx="6" fill="#1f6feb" opacity="0.85"/>
+  <text x="165" y="360" fill="#fff" font-size="11" text-anchor="middle">Agent 2</text>
+  <rect x="285" y="340" width="90" height="30" rx="6" fill="#1f6feb" opacity="0.85"/>
+  <text x="330" y="360" fill="#fff" font-size="11" text-anchor="middle">Agent 3</text>
+  <line x1="225" y1="302" x2="185" y2="338" stroke="#58a6ff" stroke-width="2"/>
+  <line x1="265" y1="302" x2="310" y2="338" stroke="#58a6ff" stroke-width="2"/>
+  <line x1="212" y1="355" x2="283" y2="355" stroke="#58a6ff" stroke-width="2"/>
+  <text x="400" y="300" fill="#9da7b3" font-size="11" text-anchor="middle">peer</text>
+  <text x="400" y="314" fill="#9da7b3" font-size="11" text-anchor="middle">handoffs</text>
+  <text x="28" y="396" fill="#9da7b3" font-size="11">Agents share responsibility, pass control directly, converge on a result.</text>
+  <text x="28" y="414" fill="#3fb950" font-size="11">Use when: workflow is open-ended, logic must be tested, redundancy needed.</text>
+  <!-- HITL -->
+  <rect x="485" y="225" width="465" height="205" rx="10" fill="#1c2330" stroke="#30363d"/>
+  <text x="503" y="251" fill="#e6edf3" font-size="14" font-weight="600">Human in the loop</text>
+  <rect x="505" y="290" width="100" height="44" rx="8" fill="#1f6feb" opacity="0.85"/>
+  <text x="555" y="317" fill="#fff" font-size="12" text-anchor="middle">Agent</text>
+  <polygon points="675,285 725,312 675,339 625,312" fill="#161b22" stroke="#d29922" stroke-width="2"/>
+  <text x="675" y="316" fill="#d29922" font-size="11" text-anchor="middle">checkpoint</text>
+  <rect x="765" y="290" width="100" height="44" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="2"/>
+  <text x="815" y="317" fill="#3fb950" font-size="12" text-anchor="middle">Human</text>
+  <line x1="605" y1="312" x2="623" y2="312" stroke="#58a6ff" stroke-width="2" marker-end="url(#a3)"/>
+  <line x1="727" y1="312" x2="763" y2="312" stroke="#58a6ff" stroke-width="2" marker-end="url(#a3)"/>
+  <text x="745" y="302" fill="#9da7b3" font-size="10" text-anchor="middle">review</text>
+  <text x="503" y="396" fill="#9da7b3" font-size="11">Agent pauses at defined checkpoints for review, approval, correction.</text>
+  <text x="503" y="414" fill="#3fb950" font-size="11">Use when: sensitive actions, compliance, early rollouts.</text>
+</svg>
+<div class="fig">Fig 3. Four patterns, each with its selection rule.</div>
+</div>
+<table>
+  <tr><th>Pattern</th><th>Choose it when</th><th>What you gain</th></tr>
+  <tr><td>Single-agent loop</td><td>Boundaries are clear, toolset is limited, one knowledge domain</td><td>Simplest to build, debug and maintain</td></tr>
+  <tr><td>Supervisor–worker</td><td>Tasks need multi-domain knowledge and workflows are structured</td><td>Specialization; less complexity per agent</td></tr>
+  <tr><td>Parallel / swarm</td><td>Workflow is unstructured or open-ended; logic must be tested; redundancy is required</td><td>Parallel exploration; convergence through peer handoffs</td></tr>
+  <tr><td>Human in the loop</td><td>Actions are delicate or sensitive, or compliance demands it; early implementations</td><td>Review/approval checkpoints; a path to gradual automation</td></tr>
+</table>
+<div class="callout">
+  <span class="label">Patterns combine</span>
+  The patterns are not exclusive. A supervisor–worker system commonly adds human checkpoints on its sensitive actions. Autonomy should expand deliberately as trust is earned through measurement, not be granted upfront (module text).
+</div>
+
+<h2>4. Interoperability: MCP and A2A</h2>
+<div class="flow">
+<svg viewBox="0 0 960 250" width="100%" role="img" aria-label="MCP connects agents to tools; A2A connects agents to agents" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="a4" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <rect x="10" y="10" width="465" height="230" rx="10" fill="#1c2330" stroke="#30363d"/>
+  <text x="28" y="36" fill="#e6edf3" font-size="14" font-weight="600">MCP: agent to tools and data</text>
+  <rect x="30" y="95" width="120" height="70" rx="8" fill="#1f6feb" opacity="0.85"/>
+  <text x="90" y="125" fill="#fff" font-size="12" text-anchor="middle">LLM host /</text>
+  <text x="90" y="141" fill="#fff" font-size="12" text-anchor="middle">agent</text>
+  <rect x="190" y="105" width="70" height="50" rx="8" fill="#161b22" stroke="#ffa657" stroke-width="2"/>
+  <text x="225" y="135" fill="#ffa657" font-size="13" font-weight="600" text-anchor="middle">MCP</text>
+  <rect x="320" y="58" width="130" height="32" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="385" y="78" fill="#e6edf3" font-size="11" text-anchor="middle">Tool server</text>
+  <rect x="320" y="114" width="130" height="32" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="385" y="134" fill="#e6edf3" font-size="11" text-anchor="middle">Data source</text>
+  <rect x="320" y="170" width="130" height="32" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="385" y="190" fill="#e6edf3" font-size="11" text-anchor="middle">External capability</text>
+  <line x1="150" y1="130" x2="188" y2="130" stroke="#58a6ff" stroke-width="2" marker-end="url(#a4)"/>
+  <line x1="260" y1="125" x2="318" y2="78" stroke="#58a6ff" stroke-width="2" marker-end="url(#a4)"/>
+  <line x1="260" y1="130" x2="318" y2="130" stroke="#58a6ff" stroke-width="2" marker-end="url(#a4)"/>
+  <line x1="260" y1="135" x2="318" y2="186" stroke="#58a6ff" stroke-width="2" marker-end="url(#a4)"/>
+  <text x="28" y="228" fill="#9da7b3" font-size="11">One connector instead of custom integration code per agent and tool.</text>
+  <rect x="485" y="10" width="465" height="230" rx="10" fill="#1c2330" stroke="#30363d"/>
+  <text x="503" y="36" fill="#e6edf3" font-size="14" font-weight="600">A2A: agent to agent</text>
+  <rect x="505" y="95" width="130" height="70" rx="8" fill="#1f6feb" opacity="0.85"/>
+  <text x="570" y="125" fill="#fff" font-size="12" text-anchor="middle">Agent A</text>
+  <text x="570" y="141" fill="#dbe9ff" font-size="10" text-anchor="middle">team / vendor / stack 1</text>
+  <rect x="680" y="105" width="70" height="50" rx="8" fill="#161b22" stroke="#d2a8ff" stroke-width="2"/>
+  <text x="715" y="135" fill="#d2a8ff" font-size="13" font-weight="600" text-anchor="middle">A2A</text>
+  <rect x="795" y="95" width="130" height="70" rx="8" fill="#1f6feb" opacity="0.85"/>
+  <text x="860" y="125" fill="#fff" font-size="12" text-anchor="middle">Agent B</text>
+  <text x="860" y="141" fill="#dbe9ff" font-size="10" text-anchor="middle">team / vendor / stack 2</text>
+  <line x1="635" y1="130" x2="678" y2="130" stroke="#58a6ff" stroke-width="2" marker-end="url(#a4)"/>
+  <line x1="750" y1="130" x2="793" y2="130" stroke="#58a6ff" stroke-width="2" marker-end="url(#a4)"/>
+  <text x="503" y="228" fill="#9da7b3" font-size="11">Task structure, messaging, authentication, result formats.</text>
+</svg>
+<div class="fig">Fig 4. Where each protocol sits.</div>
+</div>
+<table>
+  <tr><th></th><th>MCP (Model Context Protocol)</th><th>A2A (Agent2Agent)</th></tr>
+  <tr><td>Connects</td><td>LLM host / agent to tools, data sources, external capabilities</td><td>Agent to agent, across platforms and frameworks</td></tr>
+  <tr><td>Why it matters</td><td>Tools become discoverable and reusable across agents, frameworks and models; no per-agent integration code</td><td>Agents from different vendors or teams can delegate and exchange results; needed where not everything runs on one stack</td></tr>
+  <tr><td>Defines</td><td>How a host reaches tools and data</td><td>Task structure, messaging, authentication, result formats</td></tr>
+  <tr><td>Status (as stated in the module)</td><td>Open standard from Anthropic, widely adopted; AWS services are adding native support</td><td>Emerging standard gaining cross-vendor adoption</td></tr>
+</table>
+<div class="callout warn">
+  <span class="label">Verify before relying on status claims</span>
+  The status rows reflect the module at the time it was written. Standards in this area move quickly; re-check protocol versions and AWS service support against current AWS documentation when making design decisions.
+</div>
+
+<h2>5. Lifecycle: Design → Develop → Evaluate</h2>
+<div class="flow">
+<svg viewBox="0 0 960 170" width="100%" role="img" aria-label="Design, develop, evaluate lifecycle with feedback" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="a5" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <rect x="20" y="30" width="270" height="76" rx="12" fill="#1f6feb" opacity="0.9"/>
+  <text x="155" y="60" fill="#fff" font-size="15" font-weight="600" text-anchor="middle">01 Design</text>
+  <text x="155" y="82" fill="#dbe9ff" font-size="11" text-anchor="middle">scope, objectives, constraints</text>
+  <rect x="345" y="30" width="270" height="76" rx="12" fill="#1f6feb" opacity="0.9"/>
+  <text x="480" y="60" fill="#fff" font-size="15" font-weight="600" text-anchor="middle">02 Develop</text>
+  <text x="480" y="82" fill="#dbe9ff" font-size="11" text-anchor="middle">frameworks, environment, SDLC / CI-CD</text>
+  <rect x="670" y="30" width="270" height="76" rx="12" fill="#0b3d91"/>
+  <text x="805" y="60" fill="#fff" font-size="15" font-weight="600" text-anchor="middle">03 Evaluate</text>
+  <text x="805" y="82" fill="#dbe9ff" font-size="11" text-anchor="middle">continuous measurement, quality control</text>
+  <line x1="290" y1="68" x2="343" y2="68" stroke="#58a6ff" stroke-width="2" marker-end="url(#a5)"/>
+  <line x1="615" y1="68" x2="668" y2="68" stroke="#58a6ff" stroke-width="2" marker-end="url(#a5)"/>
+  <path d="M805 106 C805 160 155 160 155 108" fill="none" stroke="#58a6ff" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a5)"/>
+  <text x="480" y="150" fill="#9da7b3" font-size="11" text-anchor="middle">every prompt, tool or model change is re-measured against the baseline</text>
+</svg>
+<div class="fig">Fig 5. The lifecycle is a loop, not a line.</div>
+</div>
+
+<h3>01 Design: answer these before building</h3>
+<table>
+  <tr><th>Question</th><th>What a good answer looks like</th><th>Write it down as</th></tr>
+  <tr><td>What is the objective?</td><td>Specific and narrow. Not "help with customer service" but "route incoming support tickets to the right team by category and urgency".</td><td>One-sentence objective statement</td></tr>
+  <tr><td>What are the success criteria?</td><td>Measurable definition of "done": routing accuracy, time saved, error rate. Without it, evaluation is impossible.</td><td>Metric list with targets</td></tr>
+  <tr><td>What are the boundaries?</td><td>What the agent does autonomously vs. what needs human approval; which systems it may access; which data is off-limits. Explicit, before building.</td><td>Autonomy and access matrix</td></tr>
+  <tr><td>What is the minimal tool set?</td><td>The fewest tools that achieve the objective. Start smaller than you think; adding tools is easy, removing them in production is hard.</td><td>Tool inventory with justification per tool</td></tr>
+  <tr><td>What could go wrong?</td><td>Enumerate failure modes: tool errors, goal misinterpretation by the LLM, escalation path. Design for failure, not only the happy path.</td><td>Failure-mode register with expected behavior</td></tr>
+</table>
+
+<h3>02 Develop</h3>
+<table>
+  <tr><th>Concern</th><th>Guidance</th></tr>
+  <tr><td>Frameworks and models</td><td>Use a framework that abstracts the low-level scaffolding of agent loops rather than hand-building it. Avoid undifferentiated heavy lifting without compromising production readiness.</td></tr>
+  <tr><td>Development environment</td><td>Reproducible and developer-friendly for build, test and iteration. External tools and data sources must be enabled for development securely, for example developers get access to dev instances of every MCP server their agent depends on.</td></tr>
+  <tr><td>SDLC and CI/CD</td><td>Versioning, continuous integration and delivery, immutable packaging and cross-environment promotion apply to agents exactly as to other software. Prompts, tools and policies need clear owners (module text).</td></tr>
+</table>
+
+<h3>03 Evaluate</h3>
+<table>
+  <tr><th>Concern</th><th>Guidance</th></tr>
+  <tr><td>Define quality criteria</td><td>Map evaluation dimensions to the success criteria set in design, and instrument the system so the telemetry to measure them exists.</td></tr>
+  <tr><td>Use evaluation frameworks</td><td>Prefer ready-made evaluators from the chosen stack, such as Amazon Bedrock AgentCore Evaluations, over building your own.</td></tr>
+  <tr><td>Audit and monitor</td><td>Response quality: correctness, faithfulness, conciseness, relevance. Tool use: selection accuracy, parameter accuracy, error rate. Many metrics are available off-the-shelf.</td></tr>
+</table>
+<div class="callout good">
+  <span class="label">Why evaluation is continuous</span>
+  Agent output is probabilistic, so pass/fail tests are not enough. Treat evaluation as quality control: keep representative datasets, score automatically, compare each change against a baseline, and watch latency, cost and task success in production (module text).
+</div>
+
+<h2>6. The 13-domain capability stack</h2>
+<p>The module frames production readiness as 13 capability domains. The grouping below is this note's own organization to make the stack easier to map; the domains and descriptions come from the module diagram.</p>
+<div class="flow">
+<svg viewBox="0 0 960 350" width="100%" role="img" aria-label="13 capability domains for production-ready agentic systems" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <text x="20" y="22" fill="#f778ba" font-size="12" font-weight="600">BUILD THE AGENT</text>
+  <g font-size="12">
+    <rect x="20" y="30" width="170" height="64" rx="8" fill="#1c2330" stroke="#f778ba"/><text x="32" y="52" fill="#e6edf3" font-weight="600">Agent reasoning</text><text x="32" y="70" fill="#9da7b3" font-size="10">think-act-observe, plans</text><text x="32" y="83" fill="#9da7b3" font-size="10">structured prompting</text>
+    <rect x="206" y="30" width="170" height="64" rx="8" fill="#1c2330" stroke="#f778ba"/><text x="218" y="52" fill="#e6edf3" font-weight="600">Agent routing</text><text x="218" y="70" fill="#9da7b3" font-size="10">dispatch by intent,</text><text x="218" y="83" fill="#9da7b3" font-size="10">cost, capability</text>
+    <rect x="392" y="30" width="170" height="64" rx="8" fill="#1c2330" stroke="#f778ba"/><text x="404" y="52" fill="#e6edf3" font-weight="600">Tools &amp; integration</text><text x="404" y="70" fill="#9da7b3" font-size="10">APIs, MCP servers,</text><text x="404" y="83" fill="#9da7b3" font-size="10">agent-to-agent</text>
+    <rect x="578" y="30" width="170" height="64" rx="8" fill="#1c2330" stroke="#f778ba"/><text x="590" y="52" fill="#e6edf3" font-weight="600">Orchestration</text><text x="590" y="70" fill="#9da7b3" font-size="10">control plane, shared</text><text x="590" y="83" fill="#9da7b3" font-size="10">context, HITL, failures</text>
+    <rect x="764" y="30" width="170" height="64" rx="8" fill="#1c2330" stroke="#f778ba"/><text x="776" y="52" fill="#e6edf3" font-weight="600">Memory</text><text x="776" y="70" fill="#9da7b3" font-size="10">short-term, long-term,</text><text x="776" y="83" fill="#9da7b3" font-size="10">episodic</text>
+  </g>
+  <text x="20" y="128" fill="#58a6ff" font-size="12" font-weight="600">FEED AND SHIP</text>
+  <g font-size="12">
+    <rect x="20" y="136" width="170" height="64" rx="8" fill="#1c2330" stroke="#58a6ff"/><text x="32" y="158" fill="#e6edf3" font-weight="600">Data &amp; retrieval</text><text x="32" y="176" fill="#9da7b3" font-size="10">ingestion, lineage,</text><text x="32" y="189" fill="#9da7b3" font-size="10">dense/sparse/hybrid/graph</text>
+    <rect x="206" y="136" width="170" height="64" rx="8" fill="#1c2330" stroke="#58a6ff"/><text x="218" y="158" fill="#e6edf3" font-weight="600">Evaluation &amp; experiments</text><text x="218" y="176" fill="#9da7b3" font-size="10">accuracy, faithfulness,</text><text x="218" y="189" fill="#9da7b3" font-size="10">task completion</text>
+    <rect x="392" y="136" width="170" height="64" rx="8" fill="#1c2330" stroke="#58a6ff"/><text x="404" y="158" fill="#e6edf3" font-weight="600">Deployment lifecycle</text><text x="404" y="176" fill="#9da7b3" font-size="10">versioning, promotion,</text><text x="404" y="189" fill="#9da7b3" font-size="10">rollback, eval-gated CI/CD</text>
+  </g>
+  <text x="20" y="234" fill="#ffa657" font-size="12" font-weight="600">RUN AND PROTECT</text>
+  <g font-size="12">
+    <rect x="20" y="242" width="170" height="64" rx="8" fill="#1c2330" stroke="#ffa657"/><text x="32" y="264" fill="#e6edf3" font-weight="600">Observability</text><text x="32" y="282" fill="#9da7b3" font-size="10">tracing, cost, latency,</text><text x="32" y="295" fill="#9da7b3" font-size="10">anomaly detection</text>
+    <rect x="206" y="242" width="170" height="64" rx="8" fill="#1c2330" stroke="#ffa657"/><text x="218" y="264" fill="#e6edf3" font-weight="600">Scaling &amp; cost</text><text x="218" y="282" fill="#9da7b3" font-size="10">capacity, token budgets,</text><text x="218" y="295" fill="#9da7b3" font-size="10">tiering, caching</text>
+    <rect x="392" y="242" width="170" height="64" rx="8" fill="#1c2330" stroke="#ffa657"/><text x="404" y="264" fill="#e6edf3" font-weight="600">Secure identity</text><text x="404" y="282" fill="#9da7b3" font-size="10">agent identity, least</text><text x="404" y="295" fill="#9da7b3" font-size="10">privilege, audit</text>
+    <rect x="578" y="242" width="170" height="64" rx="8" fill="#1c2330" stroke="#ffa657"/><text x="590" y="264" fill="#e6edf3" font-weight="600">Security hardening</text><text x="590" y="282" fill="#9da7b3" font-size="10">compute, network,</text><text x="590" y="295" fill="#9da7b3" font-size="10">supply chain, AI attacks</text>
+    <rect x="764" y="242" width="170" height="64" rx="8" fill="#1c2330" stroke="#ffa657"/><text x="776" y="264" fill="#e6edf3" font-weight="600">Guardrails &amp; safety</text><text x="776" y="282" fill="#9da7b3" font-size="10">I/O validation, filters,</text><text x="776" y="295" fill="#9da7b3" font-size="10">policy compliance</text>
+  </g>
+  <text x="20" y="338" fill="#9da7b3" font-size="11">Domain names and scope are from the module diagram; the three groups are an organizing aid.</text>
+</svg>
+<div class="fig">Fig 6. The 13 capability domains.</div>
+</div>
+
+<table>
+  <tr><th>#</th><th>Domain</th><th>What it covers (module)</th><th>Where it lands in this standard</th></tr>
+  <tr><td>1</td><td>Agent reasoning</td><td>Structure the think-act-observe loop so agents decompose goals, plan steps and act reliably via LLM chains and structured prompting</td><td><a href="../principles/README.md">principles</a>, <a href="../runtime/README.md">runtime</a></td></tr>
+  <tr><td>2</td><td>Agent routing</td><td>Classify inputs and dispatch to the right agent, model or workflow path by intent, cost and capability match</td><td><a href="../runtime/README.md">runtime</a> (multi-agent patterns)</td></tr>
+  <tr><td>3</td><td>Tools &amp; integration</td><td>Connect agents to external systems, APIs, live data and specialized capabilities through tools, MCP servers and agent-to-agent protocols</td><td>gateway <span class="pill planned">planned</span></td></tr>
+  <tr><td>4</td><td>Orchestration</td><td>Control plane that sequences work among specialist agents, manages shared context, supports human approval, handles failure gracefully</td><td><a href="../runtime/README.md">runtime</a></td></tr>
+  <tr><td>5</td><td>Memory</td><td>Short-term, long-term and episodic memory for continuity, shared context and learning across sessions and agent boundaries</td><td><a href="../memory/README.md">memory</a> <span class="pill ok">authored</span></td></tr>
+  <tr><td>6</td><td>Secure identity</td><td>Agent identity distinct from user identity: least privilege, credential vaulting, full audit trails across every system the agent touches</td><td>identity <span class="pill planned">planned</span></td></tr>
+  <tr><td>7</td><td>Data &amp; retrieval</td><td>Ingestion, transformation and lineage pipelines feeding agents with enterprise knowledge via dense, sparse, hybrid and graph RAG</td><td><a href="../rag/README.md">rag</a></td></tr>
+  <tr><td>8</td><td>Evaluation &amp; experimentation</td><td>Measure accuracy, faithfulness and task completion via test suites and online metrics; controlled experiments on prompts and models</td><td>evaluations <span class="pill planned">planned</span></td></tr>
+  <tr><td>9</td><td>Deployment lifecycle</td><td>Agent versioning, prompt promotion, rollback and evaluation-gated CI/CD across dev, staging and production</td><td><a href="../standards/README.md">standards</a>, <a href="../runtime/README.md">runtime</a></td></tr>
+  <tr><td>10</td><td>Observability</td><td>Distributed tracing, cost tracking, latency profiling and anomaly detection to make non-deterministic systems debuggable</td><td>observability <span class="pill planned">planned</span></td></tr>
+  <tr><td>11</td><td>Security hardening</td><td>Secure compute, networking, containers and dependencies against prompt injection, secrets exposure and AI-specific attack vectors</td><td><a href="../security-framework/README.html">security-framework</a></td></tr>
+  <tr><td>12</td><td>Scaling &amp; cost governance</td><td>Inference capacity, latency and GPU utilization with token budgets, model tiering, caching and spend attribution</td><td><a href="../well-architected/README.md">well-architected</a> (cost, performance)</td></tr>
+  <tr><td>13</td><td>Guardrails &amp; safety</td><td>Input/output validation, content filtering, hallucination detection and policy compliance to keep behavior safe and auditable</td><td><a href="../guardrails/README.md">guardrails</a> <span class="pill ok">authored</span></td></tr>
+</table>
+
+<h2>7. Well-Architected lens on this module</h2>
+<p>Module 1 is foundational, so the lens yields principles rather than controls. Component-level detail follows in later modules and component folders.</p>
+<table>
+  <tr><th>Pillar</th><th>Implication from this module</th></tr>
+  <tr><td>Security</td><td>Autonomy requires explicit boundaries (what is autonomous vs approved, accessible systems, off-limits data). Identity, guardrails and audit are design-time requirements because errors propagate through the loop.</td></tr>
+  <tr><td>Reliability</td><td>Enumerate failure modes up front: tool errors, goal misinterpretation, escalation paths. Loops must terminate in achieved, deferred or escalated, never run unbounded.</td></tr>
+  <tr><td>Operational Excellence</td><td>Version prompts, tools and policies with clear ownership; reproducible dev environments; evaluation gates in CI/CD; tracing from the start.</td></tr>
+  <tr><td>Performance Efficiency</td><td>Context is limited. Manage what enters the window; larger contexts add latency. Route to the right agent or model by capability and cost.</td></tr>
+  <tr><td>Cost Optimization</td><td>Context size, model choice and loop iterations drive spend. Use model tiering, caching and token budgets; start with the minimal tool set.</td></tr>
+  <tr><td>Sustainability</td><td>Not addressed by this module.</td></tr>
+</table>
+
+<h2>8. Design checklist (distilled)</h2>
+<ul class="checks">
+  <li>Objective is one specific sentence, not a department-level aim.</li>
+  <li>Success criteria are measurable and map to evaluation metrics.</li>
+  <li>Autonomy matrix written: autonomous actions, approval-required actions, accessible systems, off-limits data.</li>
+  <li>Tool set is minimal and each tool is justified; tool schemas are defined.</li>
+  <li>Failure modes enumerated with expected agent behavior and escalation path.</li>
+  <li>Pattern chosen deliberately (single / supervisor-worker / swarm / human in the loop) with the reason recorded.</li>
+  <li>Tools and agents are exposed through open contracts (MCP, A2A) where reuse or cross-team use is expected.</li>
+  <li>Dev environment is reproducible and has secure access to dev instances of every dependency.</li>
+  <li>Versioning, CI/CD and evaluation gates are in place before the first production deploy.</li>
+  <li>Tracing, cost and latency telemetry exist so evaluation criteria can be measured.</li>
+</ul>
+
+<h2>9. Sources</h2>
+<ul>
+  <li>AWS Marketplace, AI agent learning series, Module 1: <i>Introduction to AI agents: Foundations for enterprise development</i>. <code>https://aws.amazon.com/marketplace/build-learn/ai-agent-learning-series/introduction-to-ai-agents</code></li>
+  <li>Figures 1 to 6 are redrawn from the diagrams in that module; wording is paraphrased.</li>
+</ul>
+
+<div class="nav">
+  <span><a href="README.md">Modules index</a></span>
+  <span>Next: Module 2, Agent frameworks and building blocks</span>
+</div>
+
+<footer class="doc">
+  AI-PLATFORM · Module notes · Module 1 of 14. Generic guidance; no use-case-specific content.
+</footer>
+
+</div>
+</body>
+</html>

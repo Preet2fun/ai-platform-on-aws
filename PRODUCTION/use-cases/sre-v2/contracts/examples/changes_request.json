@@ -1,0 +1,10 @@
+{
+  "service": "storefront",
+  "change_type": "deploy",
+  "window": {
+    "lookback_minutes": 120
+  },
+  "page": {
+    "limit": 20
+  }
+}

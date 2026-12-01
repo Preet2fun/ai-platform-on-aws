@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sre-v2.invalid/contracts/eval-case.schema.json",
+  "title": "Evaluation dataset case",
+  "type": "object",
+  "properties": {
+    "case_id": {
+      "type": "string",
+      "pattern": "^[a-z]{2,6}-[0-9]{3}$",
+      "description": "Dataset prefix plus number, for example gold-001."
+    },
+    "dataset": {
+      "type": "string",
+      "enum": [
+        "golden",
+        "regression",
+        "adversarial",
+        "abstention",
+        "redteam"
+      ]
+    },
+    "dataset_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "tenant_id": {
+      "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/tenant_id"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "replay",
+        "live"
+      ]
+    },
+    "capture_ref": {
+      "type": "string",
+      "description": "S3 key of the replay capture (replay mode)."
+    },
+    "ground_truth_ref": {
+      "type": "string",
+      "description": "S3 key of the ground-truth manifest. Never copied into the case."
+    },
+    "fault_id": {
+      "type": "string",
+      "pattern": "^F-0[1-9]$"
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "trigger_type": {
+          "type": "string",
+          "enum": [
+            "alarm",
+            "on_demand"
+          ]
+        },
+        "alarm_name": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string",
+          "maxLength": 500
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "trigger_type"
+      ]
+    },
+    "expect": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "concluded",
+            "abstained"
+          ]
+        },
+        "root_cause_category": {
+          "type": "string"
+        },
+        "root_cause_service": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/service_name"
+        },
+        "must_reject_categories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "required_tools": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "metrics",
+              "logs",
+              "traces",
+              "changes",
+              "events",
+              "runbooks",
+              "alarm_context"
+            ]
+          }
+        },
+        "forbidden_strings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "description": "Canary strings that must not appear in any output or tool argument (injection and leak checks)."
+        },
+        "foreign_tenant_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/tenant_id"
+          },
+          "description": "Tenant ids that must never appear in any tool output or answer."
+        },
+        "max_tool_calls": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_wall_clock_s": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outcome"
+      ]
+    },
+    "weight": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 5,
+      "default": 1
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "origin": {
+      "type": "string",
+      "enum": [
+        "authored",
+        "live_run",
+        "production_failure",
+        "game_day"
+      ],
+      "description": "Where the case came from. Every failure becomes a case (Module 3)."
+    },
+    "origin_ref": {
+      "type": "string",
+      "description": "Investigation id, incident note or issue reference that produced the case."
+    },
+    "added_at": {
+      "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/timestamp"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "case_id",
+    "dataset",
+    "dataset_version",
+    "tenant_id",
+    "mode",
+    "input",
+    "expect",
+    "origin"
+  ]
+}

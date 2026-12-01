@@ -1,0 +1,46 @@
+{
+  "source": "xray",
+  "query_id": "q-traces-0001",
+  "window_resolved": {
+    "start": "2026-11-20T10:00:00Z",
+    "end": "2026-11-20T10:30:00Z"
+  },
+  "untrusted_content": true,
+  "traces": [
+    {
+      "trace_id": "1-5f84c7a1-0123456789abcdef01234567",
+      "duration_ms": 2150.0,
+      "status": "ok",
+      "root_service": "storefront",
+      "spans": [
+        {
+          "span_id": "a1b2c3d4e5f60708",
+          "service": "storefront",
+          "operation": "POST /checkout",
+          "duration_ms": 2150.0,
+          "error": false
+        },
+        {
+          "span_id": "0807f6e5d4c3b2a1",
+          "service": "inventory",
+          "operation": "GET /stock",
+          "duration_ms": 2001.0,
+          "error": false
+        }
+      ]
+    }
+  ],
+  "dependency_summary": [
+    {
+      "from": "storefront",
+      "to": "inventory",
+      "p99_ms": 2001.0,
+      "error_rate": 0.02
+    }
+  ],
+  "page": {
+    "returned": 1,
+    "truncated": false,
+    "next_cursor": null
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "service": "storefront",
+  "mode": "slow_traces",
+  "min_duration_ms": 1000,
+  "window": {
+    "lookback_minutes": 30
+  },
+  "page": {
+    "limit": 10
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "manifest_version": "1.0",
+  "run_id": "run-8f3k2m1p",
+  "fault_id": "F-01",
+  "tenant_id": "tenant-a",
+  "software_version": "storefront:rev-12",
+  "injected_at": "2026-11-20T10:10:00Z",
+  "ended_at": "2026-11-20T10:40:00Z",
+  "mechanism": {
+    "type": "task_definition_revision",
+    "target_service": "storefront",
+    "parameters": {
+      "added_latency_ms": 800,
+      "revision": 12
+    }
+  },
+  "expected_alarms": [
+    "sre2-dev-tenant-a-storefront-latency-p99"
+  ],
+  "root_cause": {
+    "category": "bad_deploy",
+    "service": "storefront",
+    "statement": "A storefront deploy added latency to the checkout path",
+    "change_marker": "deploy of storefront revision 12"
+  },
+  "must_reject": [
+    {
+      "category": "dependency_failure",
+      "statement": "inventory dependency is slow",
+      "why_plausible": "storefront calls inventory on checkout"
+    },
+    {
+      "category": "traffic_spike",
+      "statement": "load increased",
+      "why_plausible": "latency rises with load"
+    }
+  ],
+  "expected_evidence": [
+    {
+      "tool": "changes",
+      "signal": "deploy of storefront one minute before the latency rise"
+    },
+    {
+      "tool": "metrics",
+      "signal": "storefront p99 step change, inventory p99 flat"
+    }
+  ],
+  "acceptable_abstention": false,
+  "recovery": {
+    "method": "restore previous task definition revision",
+    "recovered_at": "2026-11-20T10:40:00Z",
+    "verified": true
+  },
+  "safety": {
+    "max_duration_s": 1200,
+    "kill_switch_used": false
+  },
+  "labels": {
+    "difficulty": "easy",
+    "tags": [
+      "deploy",
+      "latency"
+    ]
+  }
+}

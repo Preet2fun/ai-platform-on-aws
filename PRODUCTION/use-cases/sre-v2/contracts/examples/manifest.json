@@ -1,0 +1,206 @@
+[
+  {
+    "file": "examples/metrics_request.json",
+    "schema": "tool-contract.schema.json",
+    "def": "metrics_request",
+    "valid": true
+  },
+  {
+    "file": "examples/metrics_response.json",
+    "schema": "tool-contract.schema.json",
+    "def": "metrics_response",
+    "valid": true
+  },
+  {
+    "file": "examples/logs_request.json",
+    "schema": "tool-contract.schema.json",
+    "def": "logs_request",
+    "valid": true
+  },
+  {
+    "file": "examples/logs_response.json",
+    "schema": "tool-contract.schema.json",
+    "def": "logs_response",
+    "valid": true
+  },
+  {
+    "file": "examples/traces_request.json",
+    "schema": "tool-contract.schema.json",
+    "def": "traces_request",
+    "valid": true
+  },
+  {
+    "file": "examples/traces_response.json",
+    "schema": "tool-contract.schema.json",
+    "def": "traces_response",
+    "valid": true
+  },
+  {
+    "file": "examples/changes_request.json",
+    "schema": "tool-contract.schema.json",
+    "def": "changes_request",
+    "valid": true
+  },
+  {
+    "file": "examples/changes_response.json",
+    "schema": "tool-contract.schema.json",
+    "def": "changes_response",
+    "valid": true
+  },
+  {
+    "file": "examples/events_request.json",
+    "schema": "tool-contract.schema.json",
+    "def": "events_request",
+    "valid": true
+  },
+  {
+    "file": "examples/events_response.json",
+    "schema": "tool-contract.schema.json",
+    "def": "events_response",
+    "valid": true
+  },
+  {
+    "file": "examples/runbooks_request.json",
+    "schema": "tool-contract.schema.json",
+    "def": "runbooks_request",
+    "valid": true
+  },
+  {
+    "file": "examples/runbooks_response.json",
+    "schema": "tool-contract.schema.json",
+    "def": "runbooks_response",
+    "valid": true
+  },
+  {
+    "file": "examples/alarm_context_request.json",
+    "schema": "tool-contract.schema.json",
+    "def": "alarm_context_request",
+    "valid": true
+  },
+  {
+    "file": "examples/alarm_context_response.json",
+    "schema": "tool-contract.schema.json",
+    "def": "alarm_context_response",
+    "valid": true
+  },
+  {
+    "file": "examples/tool_invocation.json",
+    "schema": "tool-contract.schema.json",
+    "def": "tool_invocation",
+    "valid": true
+  },
+  {
+    "file": "examples/a2a_request.json",
+    "schema": "a2a-envelope.schema.json",
+    "def": "a2a_request",
+    "valid": true
+  },
+  {
+    "file": "examples/a2a_response.json",
+    "schema": "a2a-envelope.schema.json",
+    "def": "a2a_response",
+    "valid": true
+  },
+  {
+    "file": "examples/a2a_error.json",
+    "schema": "a2a-envelope.schema.json",
+    "def": "a2a_error",
+    "valid": true
+  },
+  {
+    "file": "examples/a2a_abstention.json",
+    "schema": "a2a-envelope.schema.json",
+    "def": "a2a_abstention",
+    "valid": true
+  },
+  {
+    "file": "examples/investigation_record_concluded.json",
+    "schema": "investigation.schema.json",
+    "def": "investigation_record",
+    "valid": true
+  },
+  {
+    "file": "examples/investigation_record_abstained.json",
+    "schema": "investigation.schema.json",
+    "def": "investigation_record",
+    "valid": true
+  },
+  {
+    "file": "examples/proposal.json",
+    "schema": "investigation.schema.json",
+    "def": "proposal",
+    "valid": true
+  },
+  {
+    "file": "examples/ground_truth_manifest.json",
+    "schema": "ground-truth-manifest.schema.json",
+    "def": null,
+    "valid": true
+  },
+  {
+    "file": "examples/replay_capture.json",
+    "schema": "replay-capture.schema.json",
+    "def": null,
+    "valid": true
+  },
+  {
+    "file": "examples/invalid/metrics_request_with_tenant.json",
+    "schema": "tool-contract.schema.json",
+    "def": "metrics_request",
+    "valid": false
+  },
+  {
+    "file": "examples/invalid/a2a_request_with_tenant.json",
+    "schema": "a2a-envelope.schema.json",
+    "def": "a2a_request",
+    "valid": false
+  },
+  {
+    "file": "examples/invalid/logs_response_trusted_flag.json",
+    "schema": "tool-contract.schema.json",
+    "def": "logs_response",
+    "valid": false
+  },
+  {
+    "file": "examples/invalid/proposal_executed.json",
+    "schema": "investigation.schema.json",
+    "def": "proposal",
+    "valid": false
+  },
+  {
+    "file": "examples/invalid/metrics_request_window_too_large.json",
+    "schema": "tool-contract.schema.json",
+    "def": "metrics_request",
+    "valid": false
+  },
+  {
+    "file": "examples/invalid/logs_request_query_injection.json",
+    "schema": "tool-contract.schema.json",
+    "def": "logs_request",
+    "valid": false
+  },
+  {
+    "file": "examples/invalid/a2a_response_free_text.json",
+    "schema": "a2a-envelope.schema.json",
+    "def": "a2a_response",
+    "valid": false
+  },
+  {
+    "file": "examples/eval_case_golden.json",
+    "schema": "eval-case.schema.json",
+    "def": null,
+    "valid": true
+  },
+  {
+    "file": "examples/eval_case_redteam.json",
+    "schema": "eval-case.schema.json",
+    "def": null,
+    "valid": true
+  },
+  {
+    "file": "examples/invalid/eval_case_missing_outcome.json",
+    "schema": "eval-case.schema.json",
+    "def": null,
+    "valid": false
+  }
+]

@@ -1,0 +1,15 @@
+{
+  "tool": "metrics",
+  "arguments": {
+    "service": "storefront",
+    "metric": "latency_p99_ms"
+  },
+  "context": {
+    "tenant_id": "tenant-a",
+    "caller_sub": "00000000-0000-0000-0000-000000000001",
+    "caller_client_id": "<client-id>",
+    "caller_agent": "telemetry",
+    "investigation_id": "inv-7k3m9q2x",
+    "request_id": "9f1c2a3b-0000-4000-8000-000000000001"
+  }
+}

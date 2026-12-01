@@ -1,0 +1,10 @@
+{
+  "service": "orders-worker",
+  "event_type": "ecs_task_state_change",
+  "window": {
+    "lookback_minutes": 30
+  },
+  "page": {
+    "limit": 20
+  }
+}

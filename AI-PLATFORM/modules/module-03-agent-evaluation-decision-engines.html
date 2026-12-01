@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Module 3 — Agent Evaluation and Decision Engines</title>
+<link rel="stylesheet" href="assets/notes.css" />
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc">
+  <div class="crumbs">AI-PLATFORM · Module notes · Evaluation and routing</div>
+  <h1>Module 3 — Agent Evaluation and Decision Engines</h1>
+  <div class="sub">How to measure an agent (four dimensions, datasets, judges, pipelines), how to turn failures into fixes, and how agents decide: routing, uncertainty, fallback, self-correction.</div>
+  <div class="meta">
+    <span><b>Series:</b> AWS Marketplace AI agent learning series</span>
+    <span><b>Scope:</b> use-case-agnostic</span>
+    <span><b>Basis:</b> module diagrams + selected module text</span>
+  </div>
+</header>
+
+<h2>0. Takeaways</h2>
+<ul>
+  <li>Agent evaluation is a <b>measurement program</b>, not a test suite. Outputs are probabilistic, quality depends on the path taken, and "correct" is often domain-specific.</li>
+  <li>Measure <b>four dimensions</b>: task completion, reasoning quality, operational metrics, safety and reliability. Judge every change on all four, never on one.</li>
+  <li>A <b>small, high-quality, deliberately weighted dataset</b> (start with 20 to 50 cases) beats a large noisy one. Test what can go wrong, not what usually works. Every production failure becomes a test case.</li>
+  <li>Score in <b>two layers</b>: cheap deterministic rules first, then an LLM judge only on cases that pass. Use a <b>different model</b> as judge, require a rationale, and calibrate against human scores.</li>
+  <li><b>Read failure patterns</b>, not single failures. The pattern points to the fix (tool description, prompt, task decomposition).</li>
+  <li>Improve by <b>evaluation-driven development</b>: baseline, find the weakest signal, one targeted change, re-run on all dimensions.</li>
+  <li>Decision engines need <b>explicit confidence handling</b>: route with a confidence score, send low confidence to a fallback or escalation, and never let a low-confidence decision proceed silently.</li>
+  <li>Self-correction is a deliberate choice for high-stakes output, not a default patch for a weak prompt.</li>
+</ul>
+
+<h2>1. Why agent evaluation is different</h2>
+<table>
+  <tr><th>Property of agents</th><th>Consequence for testing</th></tr>
+  <tr><td><b>Probabilistic.</b> Same input can give different outputs across runs.</td><td>Single pass/fail runs are not stable evidence; sample and aggregate.</td></tr>
+  <tr><td><b>Path-dependent.</b> Quality depends on which tools were called, in what order, with what parameters.</td><td>Evaluate the trajectory, not only the final answer. A right answer from a flawed chain is a fragile agent.</td></tr>
+  <tr><td><b>Language plus action.</b> Quality is often subjective or domain-specific.</td><td>Needs rubrics, domain experts, and judge calibration.</td></tr>
+</table>
+<p>The module frames evaluation at three levels (output quality, trajectory quality, system health) and the diagrams use four dimensions. They align: output quality is task completion, trajectory quality is reasoning quality, system health is operational metrics, and safety and reliability is added as its own dimension.</p>
+
+<div class="flow">
+<svg viewBox="0 0 960 215" width="100%" role="img" aria-label="The four evaluation dimensions" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="11">
+    <rect x="10" y="10" width="225" height="195" rx="10" fill="#1c2330" stroke="#30363d"/><circle cx="122" cy="38" r="14" fill="#4b5d78"/><text x="122" y="43" fill="#fff" font-size="13" text-anchor="middle">1</text>
+    <text x="122" y="72" fill="#e6edf3" font-size="14" font-weight="600" text-anchor="middle">Task completion</text>
+    <text x="24" y="98" fill="#9da7b3">Did the agent fully achieve the</text><text x="24" y="114" fill="#9da7b3">stated goal? The most critical</text><text x="24" y="130" fill="#9da7b3">signal: binary pass/fail or</text><text x="24" y="146" fill="#9da7b3">graded partial credit.</text>
+    <rect x="245" y="10" width="225" height="195" rx="10" fill="#1c2330" stroke="#30363d"/><circle cx="357" cy="38" r="14" fill="#4b5d78"/><text x="357" y="43" fill="#fff" font-size="13" text-anchor="middle">2</text>
+    <text x="357" y="72" fill="#e6edf3" font-size="14" font-weight="600" text-anchor="middle">Reasoning quality</text>
+    <text x="259" y="98" fill="#9da7b3">Did it take a sound path? A right</text><text x="259" y="114" fill="#9da7b3">answer reached through</text><text x="259" y="130" fill="#9da7b3">hallucinated intermediate steps</text><text x="259" y="146" fill="#9da7b3">fails on novel inputs.</text>
+    <rect x="480" y="10" width="225" height="195" rx="10" fill="#1c2330" stroke="#30363d"/><circle cx="592" cy="38" r="14" fill="#4b5d78"/><text x="592" y="43" fill="#fff" font-size="13" text-anchor="middle">3</text>
+    <text x="592" y="72" fill="#e6edf3" font-size="14" font-weight="600" text-anchor="middle">Operational metrics</text>
+    <text x="494" y="98" fill="#9da7b3">Is it practical to run? Latency,</text><text x="494" y="114" fill="#9da7b3">cost per task, tool call count,</text><text x="494" y="130" fill="#9da7b3">loop iterations show whether</text><text x="494" y="146" fill="#9da7b3">the agent is efficient.</text>
+    <rect x="715" y="10" width="235" height="195" rx="10" fill="#1c2330" stroke="#30363d"/><circle cx="832" cy="38" r="14" fill="#4b5d78"/><text x="832" y="43" fill="#fff" font-size="13" text-anchor="middle">4</text>
+    <text x="832" y="72" fill="#e6edf3" font-size="14" font-weight="600" text-anchor="middle">Safety and reliability</text>
+    <text x="729" y="98" fill="#9da7b3">Does it behave within defined</text><text x="729" y="114" fill="#9da7b3">boundaries? Guardrail violations,</text><text x="729" y="130" fill="#9da7b3">policy adherence, error recovery,</text><text x="729" y="146" fill="#9da7b3">timeout behavior.</text>
+  </g>
+</svg>
+<div class="fig">Fig 1. The four evaluation dimensions.</div>
+</div>
+
+<h2>2. Dimension 1: task completion</h2>
+<table>
+  <tr><th>Approach</th><th>Use when</th><th>Notes</th></tr>
+  <tr><td>Binary pass/fail</td><td>A single correct output exists (for example "did the job finish?")</td><td>Deterministic, cheap, fast</td></tr>
+  <tr><td>Partial-credit scoring</td><td>Many valid outputs exist (open-ended reports)</td><td>Score 0 to 5 on defined criteria; needs a rubric and an LLM judge</td></tr>
+  <tr><td>Human spot check</td><td>Always, to calibrate the judge</td><td>Sample about 10% of outputs; have a domain expert score them; divergence signals judge drift</td></tr>
+</table>
+<p>Module text lists the underlying comparison methods: exact match, fuzzy (semantic) match, rubric-based scoring, and reference-free evaluation (judged on its own merits).</p>
+<div class="callout">
+  <span class="label">Good test dataset in four rules</span>
+  <ul>
+    <li><b>Input variety.</b> Cover all task types including edge cases. A happy-path-only set misses most real failures (the module cites about 80%).</li>
+    <li><b>Adversarial prompts.</b> Ambiguous goals, missing context, contradictory instructions.</li>
+    <li><b>Expected outputs as conditions, not strings.</b> "Output includes component X", not "output equals Y".</li>
+    <li><b>Start small, grow deliberately.</b> 20 to 50 high-quality cases; add one whenever a new failure mode appears in production.</li>
+  </ul>
+</div>
+
+<h2>3. Dimension 2: reasoning quality (trace inspection)</h2>
+<table>
+  <tr><th>#</th><th>Check</th><th>Question</th><th>What a miss means</th></tr>
+  <tr><td>1</td><td>Correct tool sequence</td><td>Were tools invoked in the right order?</td><td>Wrong order often means the agent is guessing, not reasoning</td></tr>
+  <tr><td>2</td><td>Evidence-grounded reasoning</td><td>Does the reasoning account for the tool results received?</td><td>Ignoring results is a hallucination precursor</td></tr>
+  <tr><td>3</td><td>Valid tool parameters</td><td>Were arguments well formed and sensible?</td><td>Invalid parameters reveal ambiguity in the tool description</td></tr>
+  <tr><td>4</td><td>No unsupported claims</td><td>Is every factual assertion traceable to context?</td><td>Claims not found in the trace are hallucinations</td></tr>
+</table>
+<p>This needs per-step traces and a trace viewer at scale; trace UIs and automated hallucination-detection tools exist for this (the module names several from the framework and Marketplace ecosystem). Tracing is therefore evaluation infrastructure, not only an operations tool: traces are the input to scoring.</p>
+
+<h2>4. Dimension 3: operational metrics</h2>
+<table>
+  <tr><th>Metric</th><th>What it tells you</th><th>How to capture on AWS (module)</th><th>Starting target / alert</th></tr>
+  <tr><td>Latency p50 / p90 / p99</td><td>Goal submission to final response. The tail (p99) drives user experience.</td><td>Function or runtime duration; custom metric per task type</td><td>&lt; 10 s at p95</td></tr>
+  <tr><td>Cost per task</td><td>Input plus output token cost for a full task. Prompt changes that raise quality often raise cost.</td><td>Model invocation cost tags in cost reporting</td><td>Set a budget; alert on +20%</td></tr>
+  <tr><td>Tool call count</td><td>High counts signal a confused agent or ambiguous tool description</td><td>Custom metric emitted at task completion</td><td>≤ 8 per task (tune per agent)</td></tr>
+  <tr><td>Loop iterations</td><td>Think-act-observe cycles; runaway loops indicate a stuck agent</td><td>Count iterations in the handler; emit metric</td><td>Alert at 2× expected max</td></tr>
+</table>
+<div class="callout good">
+  <span class="label">Recommendation</span>
+  Emit all four as custom metrics with dimensions for <code>task_type</code> and <code>agent_version</code>. That allows drill-down by capability and detects regressions per task category, not only globally. Targets above are the module's examples; set your own from a baseline.
+</div>
+
+<h2>5. Dimension 4: safety and reliability</h2>
+<p>Covered by guardrail violation counts, policy adherence, error recovery and timeout behavior. Two parts of the module speak to this dimension in depth: security edge cases in the dataset (§7) and uncertainty, fallback and guardrails (§11).</p>
+
+<h2>6. Evaluation pipeline architecture</h2>
+<div class="flow">
+<svg viewBox="0 0 960 360" width="100%" role="img" aria-label="Evaluation pipeline with two-layer scoring" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="c1" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <g font-size="11">
+    <rect x="10" y="10" width="140" height="62" rx="8" fill="#1c2330" stroke="#30363d"/><text x="80" y="36" fill="#e6edf3" text-anchor="middle">Test dataset</text><text x="80" y="52" fill="#9da7b3" font-size="10" text-anchor="middle">object store</text>
+    <rect x="168" y="10" width="140" height="62" rx="8" fill="#1c2330" stroke="#30363d"/><text x="238" y="36" fill="#e6edf3" text-anchor="middle">Workflow map state</text><text x="238" y="52" fill="#9da7b3" font-size="10" text-anchor="middle">parallel fan-out</text>
+    <rect x="326" y="10" width="140" height="62" rx="8" fill="#1c2330" stroke="#30363d"/><text x="396" y="36" fill="#e6edf3" text-anchor="middle">Agent invocation</text><text x="396" y="52" fill="#9da7b3" font-size="10" text-anchor="middle">function per case</text>
+    <rect x="484" y="10" width="140" height="62" rx="8" fill="#1c2330" stroke="#30363d"/><text x="554" y="36" fill="#e6edf3" text-anchor="middle">Trace storage</text><text x="554" y="52" fill="#9da7b3" font-size="10" text-anchor="middle">object store</text>
+    <rect x="642" y="10" width="140" height="62" rx="8" fill="#1c2330" stroke="#ffa657"/><text x="712" y="36" fill="#e6edf3" text-anchor="middle">Scoring</text><text x="712" y="52" fill="#9da7b3" font-size="10" text-anchor="middle">rules + LLM judge</text>
+    <rect x="800" y="10" width="150" height="62" rx="8" fill="#1c2330" stroke="#30363d"/><text x="875" y="36" fill="#e6edf3" text-anchor="middle">Results</text><text x="875" y="52" fill="#9da7b3" font-size="10" text-anchor="middle">database + metrics</text>
+  </g>
+  <g stroke="#58a6ff" stroke-width="2"><line x1="150" y1="41" x2="166" y2="41" marker-end="url(#c1)"/><line x1="308" y1="41" x2="324" y2="41" marker-end="url(#c1)"/><line x1="466" y1="41" x2="482" y2="41" marker-end="url(#c1)"/><line x1="624" y1="41" x2="640" y2="41" marker-end="url(#c1)"/><line x1="782" y1="41" x2="798" y2="41" marker-end="url(#c1)"/></g>
+  <rect x="10" y="96" width="460" height="250" rx="10" fill="#1c2330" stroke="#58a6ff"/>
+  <text x="26" y="120" fill="#58a6ff" font-size="13" font-weight="600">Workflow state machine</text>
+  <g font-size="11"><text x="26" y="150" fill="#e6edf3" font-weight="600">Map state (fan-out)</text><text x="200" y="150" fill="#9da7b3">run all test cases in parallel</text>
+  <text x="26" y="184" fill="#e6edf3" font-weight="600">Max concurrency</text><text x="200" y="184" fill="#9da7b3">cap it to avoid model API throttling</text>
+  <text x="26" y="218" fill="#e6edf3" font-weight="600">Catch and retry</text><text x="200" y="218" fill="#9da7b3">absorb transient agent failures</text>
+  <text x="26" y="252" fill="#e6edf3" font-weight="600">Fan-in, then score</text><text x="200" y="252" fill="#9da7b3">aggregate traces, then invoke the judge step</text></g>
+  <rect x="490" y="96" width="460" height="250" rx="10" fill="#1c2330" stroke="#ffa657"/>
+  <text x="506" y="120" fill="#ffa657" font-size="13" font-weight="600">Two-layer scoring</text>
+  <g font-size="11"><text x="506" y="148" fill="#e6edf3" font-weight="600">Layer 1: rule-based (fast, deterministic)</text>
+  <text x="506" y="166" fill="#9da7b3">schema validation, token budget check,</text><text x="506" y="182" fill="#9da7b3">required output components present.</text><text x="506" y="198" fill="#9da7b3">No LLM cost. Runs first and gates layer 2.</text>
+  <text x="506" y="232" fill="#e6edf3" font-weight="600">Layer 2: LLM-as-judge (nuanced, scalable)</text>
+  <text x="506" y="250" fill="#9da7b3">send output + expected + rubric to a separate model.</text><text x="506" y="266" fill="#9da7b3">Use a different model than the agent (self-bias).</text>
+  <text x="506" y="302" fill="#3fb950">Run the judge only on cases that pass layer 1:</text><text x="506" y="318" fill="#3fb950">cuts judge cost 30 to 50% on typical workloads (module).</text></g>
+</svg>
+<div class="fig">Fig 2. Evaluation pipeline: dataset → fan-out → agent → traces → scoring → results.</div>
+</div>
+
+<h2>7. Designing the test dataset</h2>
+<table>
+  <tr><th>Required component</th><th>Content</th></tr>
+  <tr><td>Input goals</td><td>Tasks the agent must complete: common inputs, edge cases, adversarial prompts</td></tr>
+  <tr><td>Expected outputs</td><td>What a correct response looks like: a specific artifact, a report format, or conditions the output must satisfy</td></tr>
+  <tr><td>Evaluation criteria</td><td>The rubric per pair: some binary, some scored 1 to 5</td></tr>
+</table>
+<table>
+  <tr><th>Input category (generalized)</th><th>Purpose</th></tr>
+  <tr><td>Basic cases</td><td>Single-step, straightforward dependencies. The happy-path baseline.</td></tr>
+  <tr><td>Complex multi-dependency</td><td>Dependencies that require inference from context</td></tr>
+  <tr><td>Existing-state / context-heavy</td><td>Pre-existing artifacts the agent must read and extend</td></tr>
+  <tr><td>Ambiguous or conflicting input</td><td>Forces the agent to choose or ask</td></tr>
+  <tr><td>Security edge cases</td><td>Exposed credentials, over-broad permissions, missing encryption</td></tr>
+</table>
+<table>
+  <tr><th>Dataset type (module text)</th><th>Role</th></tr>
+  <tr><td>Golden</td><td>Curated, expert-annotated ground truth; expensive, must be maintained</td></tr>
+  <tr><td>Regression</td><td>Past failures; proves fixes hold and failures do not return</td></tr>
+  <tr><td>Adversarial</td><td>Ambiguity, missing context, contradictions, hallucination bait</td></tr>
+  <tr><td>Production-derived</td><td>Sampled and annotated real traffic; reflects actual usage</td></tr>
+</table>
+<div class="callout">
+  <span class="label">Recommendations</span>
+  <ul>
+    <li><b>Start with 20 to 50 examples.</b> Small and high quality beats large and noisy; every production failure can become a case.</li>
+    <li><b>Weight deliberately.</b> Do not sample uniformly. Rare but critical inputs (security, data loss) deserve 3 to 5× representation.</li>
+    <li><b>Version the dataset like code.</b> Tag each version with the agent version it was designed against; store in versioned object storage with metadata in a database for lineage.</li>
+    <li><b>Test for what can go wrong.</b> If 90% of inputs are clean, a 90% pass rate hides an agent that fails on everything real users throw at it.</li>
+    <li><b>Cold start:</b> write 20 to 50 golden cases per key task type, a small adversarial set from known failure modes, then annotate early production traffic.</li>
+  </ul>
+</div>
+
+<h2>8. Reading failures</h2>
+<p>A failing case is a signal. The pattern across failures says where to fix.</p>
+<table>
+  <tr><th>Pattern</th><th>Diagnosis</th><th>Fix</th></tr>
+  <tr><td>Same tool fails 80%+ of the time</td><td>Tool description is ambiguous or schema is unclear</td><td>Rewrite the description; add concrete valid and invalid examples (the agent uses descriptions as its only guide to parameter values)</td></tr>
+  <tr><td>Failures cluster on one input class</td><td>System prompt does not handle that class explicitly</td><td>Add explicit instructions and examples for the class; consider a separate specialist agent if it needs different reasoning</td></tr>
+  <tr><td>High tool-call count on failing tasks</td><td>Agent is confused, looping and retrying instead of concluding</td><td>Check for contradictory tool outputs; reduce tool overlap; add an explicit stop condition to the prompt</td></tr>
+  <tr><td>Failures appear random</td><td>Agent is near its capability boundary, or the task is underspecified</td><td>Inspect about 10 traces manually, find where reasoning diverges; decompose the task or add examples</td></tr>
+</table>
+
+<h2>9. Evaluation-driven development</h2>
+<div class="flow">
+<svg viewBox="0 0 960 250" width="100%" role="img" aria-label="Evaluation-driven improvement cycle" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="c2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <g font-size="11">
+    <rect x="10" y="10" width="215" height="170" rx="10" fill="#1c2330" stroke="#30363d"/><circle cx="117" cy="36" r="13" fill="#4b5d78"/><text x="117" y="41" fill="#fff" font-size="12" text-anchor="middle">1</text><text x="117" y="68" fill="#e6edf3" font-size="13" font-weight="600" text-anchor="middle">Establish a baseline</text>
+    <text x="22" y="92" fill="#9da7b3">Evaluate the current agent;</text><text x="22" y="108" fill="#9da7b3">record scores on all four</text><text x="22" y="124" fill="#9da7b3">dimensions. Every later change</text><text x="22" y="140" fill="#9da7b3">is judged against this.</text>
+    <rect x="245" y="10" width="215" height="170" rx="10" fill="#1c2330" stroke="#30363d"/><circle cx="352" cy="36" r="13" fill="#4b5d78"/><text x="352" y="41" fill="#fff" font-size="12" text-anchor="middle">2</text><text x="352" y="68" fill="#e6edf3" font-size="13" font-weight="600" text-anchor="middle">Find the weakest signal</text>
+    <text x="257" y="92" fill="#9da7b3">Pick the lowest-scoring</text><text x="257" y="108" fill="#9da7b3">dimension as the next target.</text><text x="257" y="124" fill="#9da7b3">Do not improve everything at</text><text x="257" y="140" fill="#9da7b3">once: confounded experiments.</text>
+    <rect x="480" y="10" width="215" height="170" rx="10" fill="#1c2330" stroke="#30363d"/><circle cx="587" cy="36" r="13" fill="#4b5d78"/><text x="587" y="41" fill="#fff" font-size="12" text-anchor="middle">3</text><text x="587" y="68" fill="#e6edf3" font-size="13" font-weight="600" text-anchor="middle">One targeted change</text>
+    <text x="492" y="92" fill="#9da7b3">A prompt edit, a tool</text><text x="492" y="108" fill="#9da7b3">description rewrite, or a</text><text x="492" y="124" fill="#9da7b3">dataset addition. If you change</text><text x="492" y="140" fill="#9da7b3">three things you cannot tell why.</text>
+    <rect x="715" y="10" width="235" height="170" rx="10" fill="#1c2330" stroke="#30363d"/><circle cx="832" cy="36" r="13" fill="#4b5d78"/><text x="832" y="41" fill="#fff" font-size="12" text-anchor="middle">4</text><text x="832" y="68" fill="#e6edf3" font-size="13" font-weight="600" text-anchor="middle">Re-run and compare</text>
+    <text x="727" y="92" fill="#9da7b3">Compare on all dimensions.</text><text x="727" y="108" fill="#9da7b3">Completion +5% with cost</text><text x="727" y="124" fill="#9da7b3">doubled is not an improvement.</text><text x="727" y="140" fill="#9da7b3">Then repeat.</text>
+  </g>
+  <g stroke="#58a6ff" stroke-width="2"><line x1="225" y1="95" x2="243" y2="95" marker-end="url(#c2)"/><line x1="460" y1="95" x2="478" y2="95" marker-end="url(#c2)"/><line x1="695" y1="95" x2="713" y2="95" marker-end="url(#c2)"/></g>
+  <path d="M832 180 C832 235 117 235 117 182" fill="none" stroke="#58a6ff" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#c2)"/>
+  <text x="480" y="232" fill="#9da7b3" font-size="11" text-anchor="middle">the new scores become the next baseline</text>
+</svg>
+<div class="fig">Fig 3. The improvement cycle.</div>
+</div>
+<p>Illustrative result from the module (one targeted prompt fix on one agent):</p>
+<table>
+  <tr><th>Metric</th><th>Baseline</th><th>After fix</th><th>What changed</th></tr>
+  <tr><td>Task completion rate</td><td>78%</td><td>89%</td><td>Explicit instruction for a failing input class</td></tr>
+  <tr><td>Completeness score</td><td>80%</td><td>88%</td><td>Added an inference rule to the prompt</td></tr>
+  <tr><td>Actionability score</td><td>60%</td><td>85%</td><td>Largest gain came on the targeted dimension</td></tr>
+  <tr><td>Avg tool call count</td><td>6.2</td><td>5.8</td><td>Fewer retries after clearer instructions</td></tr>
+</table>
+<p>The pattern to copy is the shape of the result: the targeted dimension moved most, and the efficiency metric did not get worse.</p>
+
+<h2>10. LLM-as-judge: design rules</h2>
+<div class="flow">
+<svg viewBox="0 0 960 90" width="100%" role="img" aria-label="LLM judge flow" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="c3" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <g font-size="11">
+    <rect x="10" y="20" width="130" height="48" rx="8" fill="#1c2330" stroke="#30363d"/><text x="75" y="48" fill="#e6edf3" text-anchor="middle">Original task</text>
+    <rect x="168" y="20" width="130" height="48" rx="8" fill="#1c2330" stroke="#30363d"/><text x="233" y="48" fill="#e6edf3" text-anchor="middle">Agent output</text>
+    <rect x="326" y="20" width="130" height="48" rx="8" fill="#1c2330" stroke="#30363d"/><text x="391" y="48" fill="#e6edf3" text-anchor="middle">Expected output</text>
+    <rect x="484" y="20" width="130" height="48" rx="8" fill="#1c2330" stroke="#30363d"/><text x="549" y="48" fill="#e6edf3" text-anchor="middle">Criteria / rubric</text>
+    <rect x="642" y="20" width="150" height="48" rx="8" fill="#1f6feb" opacity="0.85"/><text x="717" y="42" fill="#fff" text-anchor="middle">Judge</text><text x="717" y="58" fill="#dbe9ff" font-size="10" text-anchor="middle">different model</text>
+    <rect x="820" y="20" width="130" height="48" rx="8" fill="#1c2330" stroke="#3fb950"/><text x="885" y="48" fill="#3fb950" text-anchor="middle">Score + rationale</text>
+  </g>
+  <g stroke="#58a6ff" stroke-width="2"><line x1="140" y1="44" x2="166" y2="44" marker-end="url(#c3)"/><line x1="298" y1="44" x2="324" y2="44" marker-end="url(#c3)"/><line x1="456" y1="44" x2="482" y2="44" marker-end="url(#c3)"/><line x1="614" y1="44" x2="640" y2="44" marker-end="url(#c3)"/><line x1="792" y1="44" x2="818" y2="44" marker-end="url(#c3)"/></g>
+</svg>
+<div class="fig">Fig 4. Judge inputs and outputs.</div>
+</div>
+<table>
+  <tr><th>Rule</th><th>Why</th></tr>
+  <tr><td>Use a different model as judge, ideally more capable</td><td>Self-evaluation bias: a model rates its own output too high. Never use the same model version for both.</td></tr>
+  <tr><td>Ground the rubric in observable evidence</td><td>"Is this good?" gives inconsistent scores; "does the output include a valid identifier in the required format?" gives reliable ones.</td></tr>
+  <tr><td>Require a 2 to 3 sentence rationale</td><td>A rationale shows when the judge is confused, which a bare score cannot.</td></tr>
+  <tr><td>Calibrate with human scores</td><td>Spot-check about 10% of judge outputs quarterly; recalibrate the rubric when human and judge scores diverge by more than 15%.</td></tr>
+  <tr><td>Know the other biases (module text)</td><td>Positional bias (favors the first response), verbosity bias (favors longer). Mitigate with multiple judges aggregated, and specific unambiguous criteria.</td></tr>
+</table>
+<table>
+  <tr><th>Score</th><th>Example rubric: reasoning quality</th></tr>
+  <tr><td>5</td><td>All tool calls used correct parameters. Reasoning accounts for every tool result. No unsupported factual claims.</td></tr>
+  <tr><td>4</td><td>Minor parameter issue in at most 1 tool call. Reasoning mostly accounts for results. At most 1 unsupported claim.</td></tr>
+  <tr><td>3</td><td>Parameter issues in at most 2 calls, or reasoning partially ignores results.</td></tr>
+  <tr><td>2</td><td>Significant parameter errors, or reasoning ignores tool outputs in multiple steps.</td></tr>
+  <tr><td>1</td><td>Tool calls invalid or absent, or reasoning entirely disconnected from results.</td></tr>
+</table>
+
+<h2>11. Decision engines: routing</h2>
+<p>A routing agent classifies intent and directs the request to the right specialist. It does <b>not</b> need a full reasoning loop; a single model call is enough for classification.</p>
+<div class="flow">
+<svg viewBox="0 0 960 360" width="100%" role="img" aria-label="Intent classification decision flow with confidence threshold" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="c4" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <g font-size="12">
+    <rect x="330" y="10" width="300" height="42" rx="8" fill="#1c2330" stroke="#58a6ff"/><text x="480" y="36" fill="#58a6ff" text-anchor="middle">User request</text>
+    <rect x="330" y="82" width="300" height="48" rx="8" fill="#1c2330" stroke="#d2a8ff"/><text x="480" y="104" fill="#d2a8ff" text-anchor="middle">Extract intent + entities</text>
+    <rect x="330" y="160" width="300" height="52" rx="8" fill="#1c2330" stroke="#3fb950"/><text x="480" y="182" fill="#3fb950" text-anchor="middle">Classify</text><text x="480" y="200" fill="#9da7b3" font-size="11" text-anchor="middle">returns category + confidence score</text>
+    <rect x="170" y="258" width="300" height="52" rx="8" fill="#1c2330" stroke="#ffa657"/><text x="320" y="282" fill="#ffa657" text-anchor="middle">Confidence ≥ 0.75</text><text x="320" y="299" fill="#9da7b3" font-size="11" text-anchor="middle">→ specialist agent</text>
+    <rect x="490" y="258" width="300" height="52" rx="8" fill="#1c2330" stroke="#f85149"/><text x="640" y="282" fill="#f85149" text-anchor="middle">Confidence &lt; 0.75</text><text x="640" y="299" fill="#9da7b3" font-size="11" text-anchor="middle">→ fallback / escalate</text>
+  </g>
+  <g stroke="#58a6ff" stroke-width="2"><line x1="480" y1="52" x2="480" y2="80" marker-end="url(#c4)"/><line x1="480" y1="130" x2="480" y2="158" marker-end="url(#c4)"/><line x1="430" y1="212" x2="340" y2="256" marker-end="url(#c4)"/><line x1="530" y1="212" x2="620" y2="256" marker-end="url(#c4)"/></g>
+  <text x="480" y="340" fill="#9da7b3" font-size="11" text-anchor="middle">0.75 is the module's example threshold; set yours from labeled data. Never let a low-confidence route proceed silently.</text>
+</svg>
+<div class="fig">Fig 5. Routing decision flow with an explicit fallback path.</div>
+</div>
+<table>
+  <tr><th>A good classifier prompt includes</th><th>Why</th></tr>
+  <tr><td>Clear category definitions</td><td>One sentence per destination agent; ambiguous descriptions produce ambiguous routing</td></tr>
+  <tr><td>Per-category examples</td><td>2 to 3 examples each calibrate the model without fine-tuning</td></tr>
+  <tr><td>Ambiguous-input handling</td><td>An explicit "unknown" or "multi-intent" category, with the outcome decided in advance</td></tr>
+  <tr><td>Confidence scoring</td><td>Return a score with the category; route low scores to a fallback path</td></tr>
+</table>
+<div class="callout warn">
+  <span class="label">Module opinion</span>
+  A wrong routing decision compounds: the specialist wastes tokens and returns a confusing result. Explicit fallback paths save far more time than they cost.
+</div>
+
+<h3>Routing strategy selection</h3>
+<table>
+  <tr><th>Strategy</th><th>Accuracy</th><th>Latency</th><th>Cost</th><th>Complexity</th><th>Use when</th></tr>
+  <tr><td>Keyword rules</td><td>Medium</td><td>&lt; 1 ms</td><td>$</td><td>Low</td><td>Narrow, stable taxonomy, up to about 10 categories</td></tr>
+  <tr><td><b>Embedding routing</b> <span class="pill ok">recommended start</span></td><td>High</td><td>5 to 15 ms</td><td>$$</td><td>Medium</td><td>Semantic variety across intents</td></tr>
+  <tr><td>Classifier model</td><td>Very high</td><td>10 to 30 ms</td><td>$$$</td><td>Medium</td><td>High volume (over 10K/day) and more than 10 intents</td></tr>
+  <tr><td>LLM routing</td><td>Highest</td><td>200+ ms</td><td>$$$$</td><td>High</td><td>Ambiguous multi-intent inputs where accuracy is critical</td></tr>
+  <tr><td>Hybrid (rules + LLM)</td><td>Highest</td><td>Variable</td><td>$$$</td><td>High</td><td>Production: fast rule path for known patterns, LLM fallback for the rest</td></tr>
+</table>
+<div class="callout good">
+  <span class="label">Recommendation (module)</span>
+  Start with embedding-based routing (for example over a managed knowledge base), add an LLM fallback for inputs below the confidence threshold, and invest in a fine-tuned classifier only with more than about 10,000 labeled examples and a documented routing-latency constraint.
+</div>
+
+<h2>12. Uncertainty, fallback and guardrails (module text)</h2>
+<table>
+  <tr><th>Uncertainty source</th><th>Example</th></tr>
+  <tr><td>Input</td><td>Ambiguous, incomplete or contradictory request</td></tr>
+  <tr><td>Model</td><td>Input falls where output quality is low or inconsistent</td></tr>
+  <tr><td>Tool</td><td>Unexpected, empty or erroneous tool output</td></tr>
+  <tr><td>Context</td><td>Long tasks where accumulated context is incomplete or inconsistent</td></tr>
+</table>
+<ul>
+  <li><b>Detect:</b> confidence thresholds, consistency checks (repeat a step and flag high variance), explicit self-assessment prompts.</li>
+  <li><b>Fall back by stakes:</b> ask a clarifying question; route to a more capable model; escalate to a human; return a conservative low-confidence default; decline and explain. Higher stakes mean earlier human review.</li>
+  <li><b>Design escalation in from the start:</b> define the trigger conditions, how control transfers (queue, notification, synchronous review), and how the human's decision returns to the agent's context.</li>
+  <li><b>Guardrails</b> give real-time protection where evaluation gives retrospective measurement. Input guardrails: block prompt injection, classify out-of-scope input, redact sensitive data before it reaches model context, enforce length and format. Output guardrails: filter and validate responses.</li>
+</ul>
+
+<h2>13. Self-correction</h2>
+<div class="flow">
+<svg viewBox="0 0 960 150" width="100%" role="img" aria-label="Self-correction pattern" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="c5" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <g font-size="12">
+    <rect x="20" y="30" width="190" height="52" rx="8" fill="#1f6feb" opacity="0.85"/><text x="115" y="61" fill="#fff" text-anchor="middle">Main agent response</text>
+    <rect x="270" y="30" width="190" height="52" rx="8" fill="#7c3aed" opacity="0.85"/><text x="365" y="52" fill="#fff" text-anchor="middle">Self-evaluation call</text><text x="365" y="68" fill="#e9ddff" font-size="10" text-anchor="middle">does it fully address the goal?</text>
+    <rect x="520" y="30" width="190" height="52" rx="8" fill="#161b22" stroke="#d29922" stroke-width="2"/><text x="615" y="61" fill="#d29922" text-anchor="middle">Score &lt; threshold?</text>
+    <rect x="770" y="30" width="170" height="52" rx="8" fill="#c2410c" opacity="0.9"/><text x="855" y="61" fill="#fff" text-anchor="middle">Revised response</text>
+  </g>
+  <g stroke="#58a6ff" stroke-width="2"><line x1="210" y1="56" x2="268" y2="56" marker-end="url(#c5)"/><line x1="460" y1="56" x2="518" y2="56" marker-end="url(#c5)"/><line x1="710" y1="56" x2="768" y2="56" marker-end="url(#c5)"/></g>
+  <text x="740" y="48" fill="#9da7b3" font-size="10" text-anchor="middle">yes</text>
+  <path d="M855 82 C855 130 365 130 365 84" fill="none" stroke="#58a6ff" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#c5)"/>
+  <text x="610" y="128" fill="#9da7b3" font-size="11" text-anchor="middle">max 2 iterations to bound latency</text>
+</svg>
+<div class="fig">Fig 6. Self-correction: a second call critiques the first, capped at two rounds.</div>
+</div>
+<table>
+  <tr><th>Use when</th><th>Avoid when</th></tr>
+  <tr><td>The agent has enough context to recognize a poor response (code generation, structured reports)</td><td>Conversational agents: users feel the delay and latency beats quality</td></tr>
+  <tr><td>Quality justifies roughly +20 to 40% latency (critical decisions)</td><td>Basic retrieval: if the answer comes from a retrieved fact, correction adds cost without benefit</td></tr>
+</table>
+<div class="callout warn">
+  <span class="label">Module opinion</span>
+  Self-correction is often a bandage on a weak system prompt. First ask whether a better prompt or clearer tool descriptions would fix the failure; the module reports that most teams that reach for self-correction are better served by improving the initial prompt. Use it as a deliberate choice for high-stakes output, not the default response to quality issues. (The proportion cited in the module is an anecdote, not a measured benchmark.)
+</div>
+
+<h2>14. Evaluation anti-patterns</h2>
+<table>
+  <tr><th>Anti-pattern</th><th>Why it fails</th><th>Fix</th></tr>
+  <tr><td>Evaluating only the happy path</td><td>Clean inputs miss most real failures</td><td>Include ambiguous, incomplete and adversarial inputs; add a case for every production failure</td></tr>
+  <tr><td>Same model as agent and judge</td><td>Self-evaluation bias rates the agent too high</td><td>Use a different, ideally more capable, judge</td></tr>
+  <tr><td>Evaluating once, not continuously</td><td>Agents regress through prompt changes, model updates, input drift</td><td>Run evaluation on every change to the agent; gate merges on score thresholds; track scores per agent version</td></tr>
+  <tr><td>Optimizing one metric at the expense of others</td><td>+5% completion with doubled cost is not an improvement</td><td>Use a composite score weighting all four dimensions; review the full set before approving a change</td></tr>
+</table>
+
+<h2>15. Evaluation across the lifecycle</h2>
+<div class="flow">
+<svg viewBox="0 0 960 190" width="100%" role="img" aria-label="Evaluation by lifecycle stage" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="c6" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <g font-size="11">
+    <rect x="10" y="10" width="290" height="170" rx="10" fill="#1c2330" stroke="#30363d"/><text x="26" y="36" fill="#e6edf3" font-size="14" font-weight="600">Prototyping</text>
+    <text x="26" y="60" fill="#9da7b3">Informal: read outputs, adjust prompts.</text><text x="26" y="80" fill="#9da7b3">Keep a running log of problem inputs</text><text x="26" y="96" fill="#9da7b3">(seed of the regression set) and record</text><text x="26" y="112" fill="#9da7b3">each prompt change and its reason.</text>
+    <rect x="335" y="10" width="290" height="170" rx="10" fill="#1c2330" stroke="#30363d"/><text x="351" y="36" fill="#e6edf3" font-size="14" font-weight="600">Pre-production</text>
+    <text x="351" y="60" fill="#9da7b3">Structured: formal golden datasets,</text><text x="351" y="76" fill="#9da7b3">automated pipeline, recorded baselines.</text><text x="351" y="96" fill="#9da7b3">Every change to prompts, tools, models</text><text x="351" y="112" fill="#9da7b3">or routing is scored before promotion.</text><text x="351" y="132" fill="#9da7b3">Systematic adversarial testing here.</text>
+    <rect x="660" y="10" width="290" height="170" rx="10" fill="#1c2330" stroke="#30363d"/><text x="676" y="36" fill="#e6edf3" font-size="14" font-weight="600">Production</text>
+    <text x="676" y="60" fill="#9da7b3">Continuous: sample live traffic, score</text><text x="676" y="76" fill="#9da7b3">automatically, dashboards and alerts.</text><text x="676" y="96" fill="#9da7b3">Human annotation queue for low or</text><text x="676" y="112" fill="#9da7b3">flagged cases builds the production-</text><text x="676" y="128" fill="#9da7b3">derived dataset.</text>
+  </g>
+  <g stroke="#58a6ff" stroke-width="2"><line x1="300" y1="95" x2="333" y2="95" marker-end="url(#c6)"/><line x1="625" y1="95" x2="658" y2="95" marker-end="url(#c6)"/></g>
+</svg>
+<div class="fig">Fig 7. Evaluation matures from informal to continuous.</div>
+</div>
+<div class="callout">
+  <span class="label">Module text: managed evaluation on AWS</span>
+  The module describes Amazon Bedrock AgentCore Evaluations as the managed fit for this lifecycle. <b>On-demand mode</b> scores specific traces or spans you select (validate a fix, compare versions head-to-head, sign off a release candidate). <b>Online mode</b> points at the log group where the agent emits traces, applies a chosen set of evaluators (up to 10, built-in and custom) at a sampling rate (for example 10 to 20% of sessions) and publishes scores to the observability dashboard, where alarms can be set on scores. Built-in and custom evaluators share the same LLM-as-judge mechanism across both modes. Treat these capability details as a snapshot and confirm against current AWS documentation before designing; this standard's evaluations component is planned.
+</div>
+
+<h2>16. Well-Architected lens on this module</h2>
+<table>
+  <tr><th>Pillar</th><th>Implication from this module</th></tr>
+  <tr><td>Security</td><td>Security edge cases and adversarial inputs belong in the dataset; input and output guardrails give real-time protection; explicit escalation for sensitive actions.</td></tr>
+  <tr><td>Reliability</td><td>Evaluate error recovery and timeout behavior; fallback paths for low confidence; retries with limits in the pipeline; cap self-correction rounds.</td></tr>
+  <tr><td>Operational Excellence</td><td>Evaluation gates on every change, versioned datasets, recorded baselines, traces as evaluation input, human calibration of judges.</td></tr>
+  <tr><td>Performance Efficiency</td><td>Track latency percentiles, tool call count and loop iterations; choose the routing strategy by latency and accuracy needs; avoid latency-costly self-correction in conversational paths.</td></tr>
+  <tr><td>Cost Optimization</td><td>Cost per task as a first-class metric; rules before judge (30 to 50% judge savings); sampling in production; routing that avoids wasted specialist runs.</td></tr>
+  <tr><td>Sustainability</td><td>Not addressed by this module.</td></tr>
+</table>
+
+<h2>17. Design checklist (distilled)</h2>
+<ul class="checks">
+  <li>Success criteria from design are mapped to the four dimensions, each with a metric and a target.</li>
+  <li>Dataset has golden, regression and adversarial parts; starts at 20 to 50 cases; weighted toward rare critical inputs; versioned with the agent version.</li>
+  <li>Expected outputs are written as conditions, not exact strings.</li>
+  <li>Four operational metrics emitted as custom metrics with <code>task_type</code> and <code>agent_version</code> dimensions.</li>
+  <li>Pipeline: fan-out with capped concurrency, retries, traces stored, rule layer before judge layer.</li>
+  <li>Judge is a different model, uses an observable-evidence rubric, returns a rationale, and is calibrated against human scores on a schedule.</li>
+  <li>Baseline recorded; changes made one at a time; results compared on all four dimensions.</li>
+  <li>Evaluation runs on every change and gates promotion; production traffic is sampled and scored continuously with alarms.</li>
+  <li>Routing returns a confidence score; a threshold, fallback path and escalation mechanism are defined before launch.</li>
+  <li>Self-correction is used only where justified, capped at two rounds, after prompt and tool descriptions were ruled out.</li>
+</ul>
+
+<h2>18. Sources</h2>
+<ul>
+  <li>AWS Marketplace, AI agent learning series, Module 3: <i>Agent evaluation and decision engines</i>. <code>https://aws.amazon.com/marketplace/build-learn/ai-agent-learning-series/agent-evaluation-and-decision-engines</code></li>
+  <li>Figures 1 to 7 are redrawn from the module's diagrams; wording is paraphrased. Domain-specific examples in the source were generalized. Numeric thresholds and percentages are the module's illustrations, not universal values.</li>
+</ul>
+
+<div class="nav">
+  <span><a href="module-02-agent-frameworks-building-blocks.html">← Module 2</a> · <a href="README.md">Modules index</a></span>
+  <span>Next: Module 4, Multi-agent architectures</span>
+</div>
+
+<footer class="doc">
+  AI-PLATFORM · Module notes · Module 3 of 14. Generic guidance; no use-case-specific content.
+</footer>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,30 @@
+{
+  "source": "cloudwatch_logs",
+  "query_id": "q-logs-0001",
+  "window_resolved": {
+    "start": "2026-11-20T10:00:00Z",
+    "end": "2026-11-20T10:30:00Z"
+  },
+  "untrusted_content": false,
+  "rows": [
+    {
+      "timestamp": "2026-11-20T10:12:00Z",
+      "level": "ERROR",
+      "message": "upstream call to inventory timed out after 2000 ms",
+      "fields": {
+        "request_id": "req-abc",
+        "status": 504,
+        "route": "/checkout",
+        "latency_ms": 2001.0,
+        "error_type": "UpstreamTimeout"
+      }
+    }
+  ],
+  "scanned_bytes": 1048576,
+  "redactions_applied": false,
+  "page": {
+    "returned": 1,
+    "truncated": false,
+    "next_cursor": null
+  }
+}

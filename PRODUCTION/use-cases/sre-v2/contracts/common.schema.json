@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sre-v2.invalid/contracts/common.schema.json",
+  "title": "Common definitions",
+  "$defs": {
+    "tenant_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{2,31}$",
+      "description": "Verified tenant id. Never taken from agent or user input; set by the platform from the validated token."
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "investigation_id": {
+      "type": "string",
+      "pattern": "^inv-[0-9a-z]{8,32}$"
+    },
+    "hypothesis_id": {
+      "type": "string",
+      "pattern": "^H[0-9]{1,2}$"
+    },
+    "evidence_id": {
+      "type": "string",
+      "pattern": "^E[0-9]{1,3}$"
+    },
+    "service_name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,30}$",
+      "description": "Workload service name from the tenant registry, for example storefront."
+    },
+    "window": {
+      "type": "object",
+      "properties": {
+        "lookback_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 360,
+          "default": 30,
+          "description": "Relative default window. Maximum 360 is enforced by the Cedar policy and the tools Lambda."
+        },
+        "end_time": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/timestamp",
+          "description": "Optional; defaults to now."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Time window. Relative by default; there is no scenario id."
+    },
+    "page_request": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 50
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 512
+        }
+      },
+      "additionalProperties": false
+    },
+    "page_response": {
+      "type": "object",
+      "properties": {
+        "returned": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "returned",
+        "truncated",
+        "next_cursor"
+      ]
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "cloudwatch_metrics",
+        "cloudwatch_logs",
+        "xray",
+        "change_ledger",
+        "ecs_events",
+        "alb_health",
+        "runbook_store",
+        "cloudwatch_alarms"
+      ],
+      "description": "Source vocabulary v2 (v1 used synthetic source names)."
+    },
+    "tool_error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "invalid_argument",
+            "forbidden",
+            "not_found",
+            "rate_limited",
+            "timeout",
+            "upstream_error",
+            "result_too_large"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "details": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ]
+    },
+    "usage": {
+      "type": "object",
+      "properties": {
+        "input_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "output_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tool_calls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "latency_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "input_tokens",
+        "output_tokens",
+        "tool_calls",
+        "latency_ms"
+      ]
+    },
+    "agent_name": {
+      "type": "string",
+      "enum": [
+        "supervisor",
+        "investigator",
+        "telemetry",
+        "change",
+        "proposal"
+      ]
+    },
+    "traceparent": {
+      "type": "string",
+      "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-0[0-1]$",
+      "description": "W3C trace context, carries one trace across runtimes."
+    }
+  }
+}

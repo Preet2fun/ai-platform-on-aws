@@ -1,0 +1,40 @@
+{
+  "capture_version": "1.0",
+  "capture_id": "cap-3n7q1x9z",
+  "source_run_id": "run-8f3k2m1p",
+  "investigation_id": "inv-7k3m9q2x",
+  "tenant_id": "tenant-a",
+  "captured_at": "2026-11-20T10:21:00Z",
+  "alarm_time": "2026-11-20T10:15:00Z",
+  "agent_versions": {
+    "investigator": "0.1.0",
+    "telemetry": "0.1.0"
+  },
+  "calls": [
+    {
+      "seq": 1,
+      "agent": "telemetry",
+      "tool": "metrics",
+      "arguments": {
+        "service": "storefront",
+        "metric": "latency_p99_ms",
+        "window": {
+          "lookback_minutes": 30
+        }
+      },
+      "response": {
+        "source": "cloudwatch_metrics",
+        "query_id": "q-metrics-0001",
+        "series": []
+      },
+      "latency_ms": 640,
+      "match_key": "sha256:0f0e0d0c0b0a09080706050403020100ffeeddccbbaa99887766554433221100"
+    }
+  ],
+  "investigation_ref": "s3://<bucket>/investigations/inv-7k3m9q2x.json",
+  "ground_truth_ref": "s3://<ground-truth-bucket>/manifests/run-8f3k2m1p.json",
+  "redaction": {
+    "applied": true,
+    "ruleset": "redact-v1"
+  }
+}

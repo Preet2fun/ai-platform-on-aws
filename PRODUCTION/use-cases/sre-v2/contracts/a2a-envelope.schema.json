@@ -1,0 +1,252 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sre-v2.invalid/contracts/a2a-envelope.schema.json",
+  "title": "A2A payload envelopes",
+  "$defs": {
+    "a2a_request": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "message_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{8,64}$"
+        },
+        "investigation_id": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/investigation_id"
+        },
+        "from_agent": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/agent_name"
+        },
+        "to_agent": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/agent_name"
+        },
+        "task": {
+          "type": "string",
+          "enum": [
+            "start_investigation",
+            "generate_hypotheses",
+            "gather_evidence",
+            "collect_changes",
+            "evaluate_evidence",
+            "propose_fix",
+            "answer_followup"
+          ]
+        },
+        "deadline_ms": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 900000
+        },
+        "budget": {
+          "type": "object",
+          "properties": {
+            "tokens_remaining": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "tool_calls_remaining": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "tokens_remaining",
+            "tool_calls_remaining"
+          ]
+        },
+        "payload": {
+          "type": "object",
+          "description": "Task-specific object validated against a per-task schema (investigation.schema.json definitions). Contains no tenant field."
+        },
+        "traceparent": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/traceparent"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "message_id",
+        "investigation_id",
+        "from_agent",
+        "to_agent",
+        "task",
+        "deadline_ms",
+        "budget",
+        "payload",
+        "traceparent"
+      ],
+      "description": "Envelope sent agent to agent. No tenant field exists by design: the receiver derives the tenant from the verified token."
+    },
+    "a2a_response": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "message_id": {
+          "type": "string"
+        },
+        "in_reply_to": {
+          "type": "string"
+        },
+        "status": {
+          "const": "ok"
+        },
+        "result": {
+          "type": "object"
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "usage": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/usage"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "message_id",
+        "in_reply_to",
+        "status",
+        "result",
+        "confidence",
+        "usage"
+      ]
+    },
+    "a2a_error": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "message_id": {
+          "type": "string"
+        },
+        "in_reply_to": {
+          "type": "string"
+        },
+        "status": {
+          "const": "error"
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "invalid_payload",
+                "schema_violation",
+                "timeout",
+                "budget_exceeded",
+                "tool_error",
+                "policy_denied",
+                "guardrail_blocked",
+                "internal"
+              ]
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "retryable": {
+              "type": "boolean"
+            },
+            "details": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "code",
+            "message",
+            "retryable"
+          ]
+        },
+        "usage": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/usage"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "message_id",
+        "in_reply_to",
+        "status",
+        "error"
+      ]
+    },
+    "a2a_abstention": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "message_id": {
+          "type": "string"
+        },
+        "in_reply_to": {
+          "type": "string"
+        },
+        "status": {
+          "const": "abstained"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "insufficient_evidence",
+            "conflicting_evidence",
+            "out_of_scope",
+            "budget_exhausted"
+          ]
+        },
+        "missing_evidence": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "maxItems": 10
+        },
+        "leading_hypothesis_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/hypothesis_id"
+          },
+          "maxItems": 5
+        },
+        "usage": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/usage"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "message_id",
+        "in_reply_to",
+        "status",
+        "reason",
+        "missing_evidence",
+        "usage"
+      ]
+    },
+    "a2a_message": {
+      "oneOf": [
+        {
+          "$ref": "https://sre-v2.invalid/contracts/a2a-envelope.schema.json#/$defs/a2a_response"
+        },
+        {
+          "$ref": "https://sre-v2.invalid/contracts/a2a-envelope.schema.json#/$defs/a2a_error"
+        },
+        {
+          "$ref": "https://sre-v2.invalid/contracts/a2a-envelope.schema.json#/$defs/a2a_abstention"
+        }
+      ],
+      "description": "Anything an agent returns is exactly one of these. Free text is not a valid reply."
+    }
+  }
+}

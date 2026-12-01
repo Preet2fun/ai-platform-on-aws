@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0",
+  "message_id": "9f1c2a3b-0001-4000-8000-000000000001",
+  "investigation_id": "inv-7k3m9q2x",
+  "from_agent": "investigator",
+  "to_agent": "telemetry",
+  "task": "gather_evidence",
+  "deadline_ms": 90000,
+  "budget": {
+    "tokens_remaining": 120000,
+    "tool_calls_remaining": 8
+  },
+  "payload": {
+    "hypothesis_id": "H1",
+    "question": "Did storefront p99 latency rise after the last deploy?",
+    "window": {
+      "lookback_minutes": 60
+    }
+  },
+  "traceparent": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
+  "tenant_id": "tenant-b"
+}

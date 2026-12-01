@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Security Review — Layer 7: IAM Least Privilege</title>
+<link rel="stylesheet" href="assets/review.css" />
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc">
+  <div class="crumbs">SRE Agentic Platform · Security Review · AWS Bedrock AgentCore</div>
+  <h1>Layer 7 — IAM Least Privilege</h1>
+  <div class="sub">A role-by-role audit of every identity in the platform — what each can do, and where the permissions are tighter or broader than they need to be.</div>
+  <div class="meta">
+    <span><b>Account:</b> 001961766007</span>
+    <span><b>Region:</b> us-east-1</span>
+    <span><b>Roles audited:</b> 9</span>
+    <span><b>AdministratorAccess:</b> 0 (none)</span>
+    <span><b>Status:</b> <span class="pill good">Mostly least-privilege · 4 tightenings</span></span>
+  </div>
+</header>
+
+<h2>1. What this layer is</h2>
+<p>
+Every runtime, the gateway, and each Lambda assume an <b>IAM execution role</b> at runtime. A role's
+permissions are the <b>upper bound</b> of what that component — or an attacker who compromises it —
+can do in the account. <b>Least privilege</b> means each role holds only the actions it actually
+needs, on only the resources it actually touches. This layer audits all nine roles and rates each.
+</p>
+<p>
+This is also where findings from earlier layers that are fundamentally about IAM get consolidated:
+the A2A invoke wildcard (<b>F3-A</b>) and the shared gateway-caller access (<b>F4-D</b>/<b>F5-C</b>)
+all surface here as least-privilege items.
+</p>
+
+<div class="callout term">
+  <span class="label">Terminology</span>
+  <ul>
+    <li><b>Execution role:</b> the IAM role a service assumes to act on your behalf. The agent's code
+      runs with these permissions.</li>
+    <li><b>Managed vs inline policy:</b> a <b>managed</b> policy is a standalone, reusable policy
+      attached to roles (ours are customer-managed, shared across the agents); an <b>inline</b> policy
+      is embedded in one role (the gateway uses these). Both grant the same kind of permissions.</li>
+    <li><b>Action / Resource / Condition:</b> an IAM statement allows <code>Action</code>s on
+      <code>Resource</code>s, optionally gated by a <code>Condition</code>. Least privilege =
+      narrow actions + specific resource ARNs (not <code>"*"</code>) + conditions where useful.</li>
+    <li><b>Resource <code>"*"</code>:</b> "any resource." Sometimes unavoidable (a few AWS actions
+      don't support resource-level scoping, e.g. <code>ecr:GetAuthorizationToken</code>), but every
+      <code>"*"</code> deserves scrutiny.</li>
+    <li><b>Blast radius:</b> what a single compromised component could reach. Per-role scoping keeps
+      it small.</li>
+  </ul>
+</div>
+
+<h2>2. The role map (verified live)</h2>
+<table>
+  <tr><th>Role</th><th>Assumed by</th><th>Policies</th><th>Effective capability</th><th>Rating</th></tr>
+  <tr><td><code>supervisor-role</code></td><td>Supervisor runtime</td><td>runtime-exec, a2a-invoke, bedrock-invoke</td><td>Logs/trace, invoke project runtimes, invoke Claude</td><td><span class="pill good">Tight*</span></td></tr>
+  <tr><td><code>investigator-role</code></td><td>Investigator runtime</td><td>+ memory-dataplane, gateway-secret</td><td>Above + read/write the one Memory, read the one gateway secret</td><td><span class="pill good">Tight*</span></td></tr>
+  <tr><td><code>telemetry-role</code></td><td>Telemetry runtime</td><td>runtime-exec, a2a-invoke, bedrock-invoke, gateway-secret</td><td>Logs/trace, invoke runtimes, Claude, read gateway secret</td><td><span class="pill good">Tight*</span></td></tr>
+  <tr><td><code>change-role</code></td><td>Change runtime</td><td>(same as telemetry)</td><td>(same)</td><td><span class="pill good">Tight*</span></td></tr>
+  <tr><td><code>remediation-role</code></td><td>Remediation runtime</td><td>(same as telemetry)</td><td>(same)</td><td><span class="pill good">Tight*</span></td></tr>
+  <tr><td><code>tools-role</code></td><td>Tools runtime (legacy)</td><td>runtime-exec only</td><td>Logs/trace only — a leaf, calls nobody</td><td><span class="pill good">Minimal</span></td></tr>
+  <tr><td><code>gateway-role</code></td><td>AgentCore Gateway</td><td>invoke-tools-lambda, ticketing-apikey-outbound (inline)</td><td>Invoke the one tools Lambda; fetch the one ticketing key</td><td><span class="pill good">Minimal</span></td></tr>
+  <tr><td><code>tools-lambda-role</code></td><td>Tools Lambda</td><td>AWSLambdaBasicExecutionRole</td><td>Write its own logs — nothing else</td><td><span class="pill good">Minimal</span></td></tr>
+  <tr><td><code>ticketing-stub-role</code></td><td>Ticketing stub Lambda</td><td>AWSLambdaBasicExecutionRole</td><td>Write its own logs — nothing else</td><td><span class="pill good">Minimal</span></td></tr>
+</table>
+<p><span class="pill good">Tight*</span> = well-scoped overall, but carries the <code>a2a-invoke</code>
+project-wildcard (F3-A) and a couple of base-policy <code>"*"</code> resources — see §4.</p>
+
+<div class="callout good">
+  <span class="label">Headline: no AdministratorAccess, no cross-account, no broad wildcards</span>
+  Not one role has <code>AdministratorAccess</code> or any AWS-managed power policy. Every custom
+  policy is scoped to this project's resources (<code>sre-agentic-dev-*</code> /
+  <code>sre_agentic_dev_*</code> / the specific Memory, Lambda, and secret ARNs). This directly
+  avoids the well-known AgentCore anti-pattern of an over-privileged gateway/runtime role.
+</div>
+
+<h2>3. The shared policies, audited</h2>
+
+<h3>3.1 <code>runtime-exec</code> — base execution (every runtime)</h3>
+<pre><code>ECRImageAccess        ecr:BatchGetImage, GetDownloadUrlForLayer   on repository/sre-agentic-dev-*     ✅ scoped
+ECRToken              ecr:GetAuthorizationToken                    on "*"                              ⚠ must be "*" (AWS limitation)
+Logs                  logs:Create*/Put*/Describe*                  on /aws/bedrock-agentcore/runtimes/* ✅ scoped
+SpansResourcePolicy   logs:PutResourcePolicy, DescribeResourcePolicies  on "*"                        ⚠ broad (F7-B)
+XRay                  xray:PutTraceSegments, PutTelemetryRecords, Get*  on "*"                        ⚠ XRay has no resource-level scoping
+CloudWatchMetrics     cloudwatch:PutMetricData                     on "*"                              ⚠ namespace condition dropped (F7-C)
+WorkloadToken         bedrock-agentcore:GetWorkloadAccessToken*    on workload-identity-directory/default[/*] ✅ scoped</code></pre>
+
+<h3>3.2 <code>bedrock-invoke</code> — model access (agents that call Claude)</h3>
+<pre><code>InvokeClaude   bedrock:InvokeModel, InvokeModelWithResponseStream
+   on  arn:aws:bedrock:*::foundation-model/anthropic.claude-*          ✅ scoped to Claude models only
+       arn:aws:bedrock:us-east-1:001961766007:inference-profile/*claude*  ✅ scoped to claude profiles</code></pre>
+<p>Good: agents can invoke only Claude models, not arbitrary Bedrock models. (The <code>*</code> in
+the region position of the foundation-model ARN is normal — foundation-model ARNs are region-agnostic.)</p>
+
+<h3>3.3 <code>memory-dataplane</code> — memory access (investigator only)</h3>
+<pre><code>MemoryDataPlane  CreateEvent/RetrieveMemoryRecords/BatchCreate.../StartExtractionJob (13 actions)
+   on  arn:...:memory/sre_agentic_dev_memory-etFo694V7V  and  .../*     ✅ scoped to the ONE memory resource</code></pre>
+<p>Only the investigator holds this (it is the agent that reads/writes memory). Scoped to the single
+Memory resource. Note it includes write/delete batch actions — appropriate for the episodic
+write path, though a read-mostly variant could be considered (F7-D).</p>
+
+<h3>3.4 <code>a2a-invoke</code> — cross-runtime invoke (5 agent roles)</h3>
+<pre><code>InvokeSpecialistRuntimes  bedrock-agentcore:InvokeAgentRuntime
+   on  arn:...:runtime/sre_agentic_dev_*   and  .../runtime-endpoint/*   ⚠ PROJECT-WILDCARD (F3-A / F7-A)</code></pre>
+<p>Scoped to the project (cannot invoke unrelated runtimes) but not to each caller's specific
+targets — the priority least-privilege item, carried from Layer 3.</p>
+
+<h3>3.5 <code>gateway-role</code> inline policies &amp; the two Lambda roles</h3>
+<pre><code>invoke-tools-lambda         lambda:InvokeFunction  on  function:sre-agentic-dev-tools   ✅ exactly one function
+ticketing-apikey-outbound   GetWorkloadAccessToken, GetResourceApiKey (vault),
+                            secretsmanager:GetSecretValue (one secret), s3:GetObject (schemas/*)  ✅ scoped
+tools-lambda-role           AWSLambdaBasicExecutionRole  → logs only                    ✅ minimal
+ticketing-stub-role         AWSLambdaBasicExecutionRole  → logs only                    ✅ minimal</code></pre>
+
+<h2>4. Findings — the least-privilege tightenings</h2>
+<div class="finding"><span class="id pill warn">F7-A (= F3-A) · Medium · <i>priority</i></span>
+  <b>A2A invoke policy is a project wildcard.</b> <code>InvokeAgentRuntime</code> on
+  <code>sre_agentic_dev_*</code> lets any of the 5 agent roles invoke any project runtime, not only
+  the specific targets each needs (e.g. telemetry-role could invoke the supervisor). <b>Remediation:</b>
+  per-caller policies naming only each agent's real target ARNs (supervisor→investigator,remediation;
+  investigator→telemetry,change,tools; specialists→tools). The top IAM item to fix in P5.</div>
+<div class="finding"><span class="id pill warn">F7-B · Low/Med</span>
+  <b><code>logs:PutResourcePolicy</code> on <code>"*"</code>.</b> Added so X-Ray can deliver spans to
+  per-agent log groups (P6). <code>PutResourcePolicy</code> is account-level and cannot be resource-
+  scoped to a single log group in the usual way, but it is a powerful action (it can alter log-group
+  resource policies). <b>Remediation:</b> verify whether AgentCore still requires it at runtime, or
+  move span-destination setup to a one-time deploy step so runtimes don't carry this at all.</div>
+<div class="finding"><span class="id pill warn">F7-C · Low</span>
+  <b><code>cloudwatch:PutMetricData</code> has no namespace condition.</b> An earlier version
+  constrained it to the <code>bedrock-agentcore</code> metric namespace; the live policy shows the
+  condition is absent, so a runtime could publish metrics to any namespace. <b>Remediation:</b>
+  re-add <code>Condition: StringEquals cloudwatch:namespace = bedrock-agentcore</code>.</div>
+<div class="finding"><span class="id pill info">F7-D · Low</span>
+  <b>Memory data-plane includes batch delete/update.</b> The investigator role can delete/overwrite
+  memory records, where its runtime path only needs create + retrieve. <b>Remediation:</b> drop
+  <code>BatchDeleteMemoryRecords</code>/<code>BatchUpdateMemoryRecords</code> unless a future flow
+  needs them (least-privilege by action).</div>
+<div class="finding"><span class="id pill info">F7-E · Observation (unavoidable <code>"*"</code>)</span>
+  <b><code>ecr:GetAuthorizationToken</code> and the <code>xray:*</code> actions require
+  <code>"*"</code></b> — these AWS actions do not support resource-level permissions. Documented so
+  they are not mistaken for over-provisioning; no action needed.</div>
+
+<h2>5. Blast-radius summary — "if X is compromised, what can it reach?"</h2>
+<table>
+  <tr><th>Compromised component</th><th>What the attacker gains</th><th>Contained by</th></tr>
+  <tr><td>A specialist agent (e.g. telemetry)</td><td>Invoke project runtimes; invoke Claude; read the one gateway secret; write its own logs</td><td>Cannot touch Memory (not its role), cannot invoke the tools Lambda directly, no account-wide powers. (F7-A would further stop it invoking peers it shouldn't.)</td></tr>
+  <tr><td>The investigator agent</td><td>Above + read/write the one Memory resource</td><td>Memory scoped to the single resource; still no direct Lambda/Bedrock-beyond-Claude.</td></tr>
+  <tr><td>The Gateway</td><td>Invoke the one tools Lambda; fetch the one ticketing API key</td><td>Cannot reach anything else — no S3 beyond schemas, no other Lambda, no other secret.</td></tr>
+  <tr><td>The tools / ticketing Lambda</td><td>Write its own CloudWatch logs</td><td>No outbound AWS permissions at all — no lateral movement possible.</td></tr>
+</table>
+
+<div class="console">
+  <span class="label">Validate in the AWS Console</span>
+  <ol>
+    <li><b>IAM</b> → Roles → filter <code>sre-agentic-dev</code>: 9 roles. Spot-check that none has
+      <code>AdministratorAccess</code> or any AWS-managed power policy.</li>
+    <li>Open <code>sre-agentic-dev-a2a-invoke</code> (Policies) → confirm the <code>InvokeAgentRuntime</code>
+      resource is <code>sre_agentic_dev_*</code> (the F7-A wildcard to tighten).</li>
+    <li>Open <code>sre-agentic-dev-runtime-exec</code> → review the statements; note the three
+      <code>"*"</code> resources (ECR token, XRay, PutResourcePolicy/PutMetricData) flagged in §4.</li>
+    <li><b>IAM</b> → <b>Access Analyzer</b> (optional): run an analyzer over the account to independently
+      flag any unintended broad access — a good ongoing control.</li>
+    <li><b>IAM</b> → any role → <b>Access Advisor</b> tab: shows services actually used vs granted — a
+      data-driven way to prune unused permissions over time.</li>
+  </ol>
+</div>
+
+<div class="console">
+  <span class="label">Re-run the audit (CLI)</span>
+<pre><code>export AWS_PROFILE=agentcore AWS_REGION=us-east-1 AWS_PAGER=""
+for r in supervisor investigator telemetry change remediation tools gateway tools-lambda ticketing-stub; do
+  ROLE=sre-agentic-dev-$r-role
+  echo "== $ROLE =="
+  aws iam list-attached-role-policies --role-name $ROLE --query 'AttachedPolicies[].PolicyName' --output text
+  aws iam list-role-policies          --role-name $ROLE --query 'PolicyNames' --output text
+done
+# dump a specific policy doc:
+POL=$(aws iam list-policies --scope Local --query "Policies[?PolicyName=='sre-agentic-dev-a2a-invoke'].Arn" --output text)
+aws iam get-policy-version --policy-arn $POL \
+  --version-id $(aws iam get-policy --policy-arn $POL --query Policy.DefaultVersionId --output text) \
+  --query PolicyVersion.Document</code></pre>
+</div>
+
+<h2>6. Security assessment</h2>
+<h3>Strengths</h3>
+<ul>
+  <li><b>No AdministratorAccess anywhere</b> — zero power policies; the classic over-privileged-role gap is avoided across all 9 roles.</li>
+  <li><b>Per-component roles</b> — 9 distinct roles; no shared "god" role; blast radius is contained per component.</li>
+  <li><b>Resource-scoped by default</b> — ECR, logs, memory, bedrock, Lambda, secrets, and the vault are all scoped to specific project ARNs.</li>
+  <li><b>Model access limited to Claude</b> — agents cannot invoke arbitrary Bedrock models.</li>
+  <li><b>Leaf components are powerless</b> — the Lambdas can only write logs; no lateral movement.</li>
+</ul>
+
+<h3>Findings (consolidated)</h3>
+<p>Priority: <b>F7-A</b> (per-target A2A invoke). Then <b>F7-C</b> (re-add the metric-namespace
+condition), <b>F7-B</b> (scope/relocate <code>PutResourcePolicy</code>), <b>F7-D</b> (drop unused
+memory delete/update). <b>F7-E</b> is unavoidable and needs no action.</p>
+
+<div class="callout good">
+  <span class="label">Verdict</span>
+  Layer 7 is <b>good</b>: the IAM posture is genuinely least-privilege in its structure — per-component
+  roles, no AdministratorAccess, resources scoped to the project. The remaining work is <i>narrowing</i>
+  a handful of broad spots (chiefly the A2A invoke wildcard F7-A, which also underpins findings in
+  Layers 3–6) and re-adding one dropped condition (F7-C). These are the core of the P5 IAM-hardening
+  task — tightening an already-sound model, not fixing a broken one.
+</div>
+
+<div class="nav">
+  <span><a href="phase-6-data-isolation.html">← Layer 6: Data Isolation</a></span>
+  <span><a href="phase-8-observability-security.html">Next → Layer 8: Observability as a Security Control</a></span>
+</div>
+
+<footer class="doc">
+  SRE Agentic Platform · Security Review · Layer 7 of 10 · Evidence captured live from account
+  001961766007 (us-east-1). Dev environment, synthetic data.
+</footer>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Security Review — Layer 9: Network Posture</title>
+<link rel="stylesheet" href="assets/review.css" />
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc">
+  <div class="crumbs">SRE Agentic Platform · Security Review · AWS Bedrock AgentCore</div>
+  <h1>Layer 9 — Network Posture</h1>
+  <div class="sub">Where the platform lives on the network: public managed endpoints, what fronts them, and the one edge that is genuinely unauthenticated.</div>
+  <div class="meta">
+    <span><b>Account:</b> 001961766007</span>
+    <span><b>Region:</b> us-east-1</span>
+    <span><b>Runtime network mode:</b> PUBLIC (all 6)</span>
+    <span><b>VPC:</b> none (deferred to P5)</span>
+    <span><b>Status:</b> <span class="pill warn">Auth-gated edges · public transport · known gaps</span></span>
+  </div>
+</header>
+
+<h2>1. What this layer is</h2>
+<p>
+Every previous layer asked "is the <i>caller</i> allowed?" — identity, tenant, IAM, scopes. This
+layer asks a different question: "<b>where do the packets go, and who can reach the front door at
+all?</b>" Network posture is the outermost ring. A perfect JWT check behind a public endpoint still
+means anyone on the internet can <i>reach</i> that endpoint and force it to do auth work; a private
+endpoint means they cannot even knock.
+</p>
+<p>
+This platform is built entirely on <b>AWS-managed endpoints</b> (AgentCore Runtime, AgentCore
+Gateway, API Gateway, Lambda) running in <b>PUBLIC network mode</b> — there is no customer VPC, no
+private subnets, no PrivateLink. That is a deliberate dev-stage choice, and it is honest to name it:
+the security of this platform today rests on the <b>application/identity layers</b> (Layers 1–8),
+not on network isolation. This layer maps exactly which edges are exposed and how each one is
+gated.
+</p>
+
+<div class="callout term">
+  <span class="label">Terminology</span>
+  <ul>
+    <li><b>Network mode (AgentCore):</b> <code>PUBLIC</code> means the runtime runs in the AWS-managed
+      network and is reached over the public AgentCore data-plane endpoint (still SigV4 + JWT gated).
+      <code>VPC</code> mode (not used here) would place the runtime's networking inside your own VPC
+      with security groups and private routing.</li>
+    <li><b>Managed vs. your-VPC endpoint:</b> a <b>managed endpoint</b> is an HTTPS URL AWS operates
+      (TLS terminated by AWS, reachable from the internet, protected by the service's own
+      authN/authZ). A <b>VPC/PrivateLink endpoint</b> is reachable only from inside your network.</li>
+    <li><b>Edge / front door:</b> any endpoint that accepts a connection initiated from outside the
+      platform — the thing an attacker's packet can first touch.</li>
+    <li><b>AuthorizationType = NONE (API Gateway):</b> the API Gateway layer itself performs <b>no</b>
+      auth — the request is passed straight to the integration (here, a Lambda). Any auth must then
+      happen <i>inside</i> the Lambda.</li>
+    <li><b>BFF (backend-for-frontend):</b> a small server that sits between a browser UI and the
+      protected backend, holding the secrets the browser must never see.</li>
+    <li><b>PrivateLink / VPC endpoint:</b> a way to reach an AWS service over private IP space without
+      traversing the public internet — the main lever to move this platform off public transport.</li>
+  </ul>
+</div>
+
+<h2>2. The edge inventory (verified live)</h2>
+<p>Four categories of network edge exist. The security of each depends on the gate <i>in front of
+it</i>, not on network reachability:</p>
+<table>
+  <tr><th>Edge</th><th>Endpoint type</th><th>Reachable from</th><th>Gate at the edge</th><th>Verdict</th></tr>
+  <tr>
+    <td><b>6× Agent runtimes</b><br>(supervisor + 5 agents)</td>
+    <td>AgentCore managed, <code>networkMode=PUBLIC</code></td>
+    <td>Internet (managed data-plane URL)</td>
+    <td><b>SigV4 (IAM)</b> + <b>Cognito JWT</b> (Layer 1) + tenant map (Layer 2)</td>
+    <td><span class="pill good">Strongly gated</span></td>
+  </tr>
+  <tr>
+    <td><b>AgentCore Gateway</b><br>(MCP tool plane)</td>
+    <td>AgentCore managed MCP URL</td>
+    <td>Internet</td>
+    <td><b>CUSTOM_JWT</b> — 3 allowed Cognito clients only (Layer 4)</td>
+    <td><span class="pill good">Strongly gated</span></td>
+  </tr>
+  <tr>
+    <td><b>Ticketing stub API</b><br>(<code>qu9cy8v0b7</code>)</td>
+    <td>API Gateway <b>HTTP API</b>, <code>$default</code> route</td>
+    <td>Internet</td>
+    <td><b>AuthorizationType = NONE</b> — no API GW auth, no API key; app-layer header check only, and it does <b>not reject</b> when absent</td>
+    <td><span class="pill bad">Open edge (demo stub)</span></td>
+  </tr>
+  <tr>
+    <td><b>BFF / GUI</b><br>(<code>gui/server.py</code>)</td>
+    <td>FastAPI, local <code>uvicorn</code> (localhost dev)</td>
+    <td>Whoever can reach the port (localhost today)</td>
+    <td><b>None</b> — no inbound auth on <code>/api/investigate</code>; holds the M2M secret server-side</td>
+    <td><span class="pill warn">Unauthenticated (dev-only)</span></td>
+  </tr>
+</table>
+
+<div class="callout good">
+  <span class="label">The important half of the story</span>
+  The two edges that actually sit in the production request path — the <b>runtimes</b> and the
+  <b>Gateway</b> — are public <i>transport</i> but are <b>not unauthenticated</b>. Reaching them over
+  the internet gets you nothing without a valid SigV4 signature <i>and</i> a Cognito JWT from an
+  allowed client. "Public network mode" here means "AWS-managed TLS endpoint," not "open door."
+</div>
+
+<h2>3. Flow — the two open edges, and why they are low-risk today</h2>
+<p>The two gated edges (runtime, gateway) were already dissected in Layers 1–4. This layer zooms in
+on the two <b>exposed</b> edges and traces exactly what an unauthenticated request achieves.</p>
+
+<h3>3A. The ticketing stub — open at the edge, inert by design</h3>
+<div class="flow">
+<svg viewBox="0 0 960 300" width="100%" role="img" aria-label="Ticketing stub open edge flow" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs>
+    <marker id="n9a" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker>
+    <marker id="n9bad" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#f85149"/></marker>
+  </defs>
+  <!-- actors -->
+  <rect x="20" y="20" width="150" height="46" rx="8" fill="#1c2330" stroke="#30363d"/>
+  <text x="34" y="40" fill="#e6edf3" font-size="12">Anyone on internet</text>
+  <text x="34" y="57" fill="#9da7b3" font-size="10">no credentials</text>
+  <rect x="405" y="20" width="170" height="46" rx="8" fill="#1c2330" stroke="#30363d"/>
+  <text x="419" y="40" fill="#e6edf3" font-size="12">HTTP API qu9cy8v0b7</text>
+  <text x="419" y="57" fill="#9da7b3" font-size="10">$default · auth NONE</text>
+  <rect x="790" y="20" width="150" height="46" rx="8" fill="#1c2330" stroke="#30363d"/>
+  <text x="804" y="40" fill="#e6edf3" font-size="12">ticketing-stub λ</text>
+  <text x="804" y="57" fill="#9da7b3" font-size="10">header check only</text>
+  <!-- request -->
+  <line x1="170" y1="90" x2="403" y2="90" stroke="#58a6ff" stroke-width="2" marker-end="url(#n9a)"/>
+  <text x="185" y="83" fill="#9da7b3" font-size="10">POST /tickets {"tenant":"acme-retail"}  (no x-api-key)</text>
+  <line x1="575" y1="90" x2="788" y2="90" stroke="#f85149" stroke-width="2" marker-end="url(#n9bad)"/>
+  <text x="590" y="83" fill="#9da7b3" font-size="10">passed through — NO gate</text>
+  <!-- lambda decision -->
+  <rect x="760" y="115" width="180" height="70" rx="8" fill="#161b22" stroke="#f85149"/>
+  <text x="774" y="137" fill="#f85149" font-size="11">received_auth = false</text>
+  <text x="774" y="155" fill="#e6edf3" font-size="10">…but still returns 200</text>
+  <text x="774" y="171" fill="#e6edf3" font-size="10">+ fabricates ticket id</text>
+  <line x1="850" y1="66" x2="850" y2="113" stroke="#f85149" stroke-width="2" marker-end="url(#n9bad)"/>
+  <!-- response -->
+  <line x1="788" y1="205" x2="172" y2="205" stroke="#58a6ff" stroke-width="2" marker-end="url(#n9a)"/>
+  <text x="300" y="198" fill="#9da7b3" font-size="10">HTTP 200 {"ticket_id":"SRE-31C561DC","received_auth":false}</text>
+  <!-- why safe -->
+  <rect x="20" y="235" width="920" height="50" rx="8" fill="#161b22" stroke="#d29922"/>
+  <text x="34" y="258" fill="#d29922" font-size="11">Why low-risk today:</text>
+  <text x="34" y="275" fill="#9da7b3" font-size="10">This is a demo STUB — it has no real ticketing backend, no data store, no side effect. It fabricates an id to prove the Gateway injects the vault key (received_auth=true on the real path). Reaching it directly only ever returns a fake id.</text>
+</svg>
+</div>
+<p>
+Live-verified: an unauthenticated <code>POST</code> straight to the HTTP API returns
+<code>HTTP 200</code> with <code>received_auth: false</code>. The API Gateway edge does no auth
+(<code>AuthorizationType=NONE</code>) and the stub Lambda <b>records</b> whether the key was present
+but does not <b>enforce</b> it. The risk is contained purely because the stub has <b>no real
+backend and no persistent state</b> — but the <i>pattern</i> (unauthenticated public API in front of
+a Lambda) is exactly what must not be copied for a real integration (finding <b>F9-B</b>).
+</p>
+
+<h3>3B. The BFF — no inbound auth, but localhost-only and secret-bearing</h3>
+<div class="flow">
+<svg viewBox="0 0 960 220" width="100%" role="img" aria-label="BFF unauthenticated flow" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="n9c" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <rect x="20" y="80" width="150" height="56" rx="8" fill="#1c2330" stroke="#30363d"/>
+  <text x="34" y="104" fill="#e6edf3" font-size="12">Browser / caller</text>
+  <text x="34" y="122" fill="#9da7b3" font-size="10">reaches the port</text>
+  <rect x="270" y="70" width="200" height="76" rx="8" fill="#161b22" stroke="#d29922"/>
+  <text x="284" y="94" fill="#d29922" font-size="12">BFF — gui/server.py</text>
+  <text x="284" y="112" fill="#e6edf3" font-size="10">/api/investigate · NO auth</text>
+  <text x="284" y="128" fill="#e6edf3" font-size="10">holds M2M client secret</text>
+  <rect x="570" y="70" width="180" height="76" rx="8" fill="#1c2330" stroke="#30363d"/>
+  <text x="584" y="94" fill="#e6edf3" font-size="12">Cognito token +</text>
+  <text x="584" y="112" fill="#e6edf3" font-size="10">SigV4 invoke</text>
+  <text x="584" y="128" fill="#9da7b3" font-size="10">(server-side)</text>
+  <rect x="800" y="80" width="140" height="56" rx="8" fill="#1c2330" stroke="#30363d"/>
+  <text x="814" y="104" fill="#e6edf3" font-size="12">Supervisor</text>
+  <text x="814" y="122" fill="#9da7b3" font-size="10">runtime</text>
+  <line x1="170" y1="108" x2="268" y2="108" stroke="#58a6ff" stroke-width="2" marker-end="url(#n9c)"/>
+  <line x1="470" y1="108" x2="568" y2="108" stroke="#58a6ff" stroke-width="2" marker-end="url(#n9c)"/>
+  <line x1="750" y1="108" x2="798" y2="108" stroke="#58a6ff" stroke-width="2" marker-end="url(#n9c)"/>
+  <text x="180" y="170" fill="#9da7b3" font-size="10">Today bound to localhost (dev tooling). The secret stays server-side — it is never sent to the browser.</text>
+  <text x="180" y="186" fill="#9da7b3" font-size="10">Risk = if this were exposed on a routable interface, it becomes an unauthenticated proxy to the supervisor.</text>
+</svg>
+</div>
+<p>
+The BFF exists so the browser never holds the M2M secret (a good pattern — Layer 5). Its own
+docstring flags the gap: "<i>a user-facing deployment would need its own inbound auth on the BFF</i>."
+Today it is <b>dev tooling on localhost</b>, so the exposure is theoretical. But because it will
+mint a valid token and invoke the supervisor for <b>any</b> request it receives, putting it on a
+routable interface without adding inbound auth would turn it into an open proxy to the whole
+investigation pipeline (finding <b>F9-C</b>).
+</p>
+
+<h2>4. The missing ring — no VPC (the honest gap)</h2>
+<p>
+There is <b>no customer VPC</b> anywhere in this platform. Runtimes are <code>PUBLIC</code>, the
+Gateway is a managed public URL, the ticketing API and BFF are public/localhost. That means:
+</p>
+<ul>
+  <li><b>No network-layer defense-in-depth.</b> If an identity/JWT check had a flaw, there is no
+    second wall (security group, private subnet, no-internet-route) behind it.</li>
+  <li><b>No private egress control.</b> Agent containers reach Bedrock / AWS APIs over the managed
+    network, not via VPC endpoints you can police with endpoint policies.</li>
+  <li><b>No PrivateLink option for callers.</b> A real deployment that wanted "only our corporate
+    network can reach the supervisor" cannot express that today.</li>
+</ul>
+<div class="callout warn">
+  <span class="label">Why this is a deliberate, acceptable dev-stage choice</span>
+  VPC mode for AgentCore Runtime, PrivateLink for the data plane, and private API Gateway were all
+  <b>explicitly deferred to P5</b>. For a dev environment on synthetic data, public managed endpoints
+  gated by SigV4 + JWT are a reasonable posture — the identity layer <i>is</i> the perimeter. The
+  finding is not "this is broken," it is "network isolation is the next hardening ring and it has not
+  been built yet" (<b>F9-A</b>).
+</div>
+
+<h2>5. Evidence captured live</h2>
+<div class="console">
+  <span class="label">What was verified this session</span>
+  <ul>
+    <li>All 6 runtimes: <code>networkConfiguration.networkMode = PUBLIC</code>, status <code>READY</code>.</li>
+    <li>Gateway: public MCP URL, <code>authorizerType = CUSTOM_JWT</code>, status <code>READY</code>.</li>
+    <li>Ticketing API <code>qu9cy8v0b7</code>: HTTP API, single <code>$default</code> route,
+      <code>AuthorizationType = NONE</code>, no authorizers, no API key, auto-deploy stage.</li>
+    <li>Live probe: unauthenticated <code>POST</code> → <code>HTTP 200</code>,
+      <code>{"received_auth": false}</code> (edge does not reject).</li>
+    <li>BFF <code>gui/server.py</code>: FastAPI, <code>/api/investigate</code> has no auth dependency;
+      secret fetched + used server-side only.</li>
+  </ul>
+</div>
+
+<div class="console">
+  <span class="label">Validate in the AWS Console</span>
+  <ol>
+    <li><b>Bedrock AgentCore</b> → Agent Runtimes → any runtime → <b>Network</b>: shows <b>Public</b>
+      (no VPC/subnet/security-group fields populated).</li>
+    <li><b>API Gateway</b> → <code>sre-agentic-dev-ticketing-api</code> → <b>Routes</b> → <code>$default</code>:
+      Authorization shows <b>None</b>; <b>Authorizers</b> list is empty.</li>
+    <li><b>API Gateway</b> → same API → <b>CORS / Stages</b>: single <code>$default</code> stage,
+      auto-deploy on.</li>
+    <li><b>VPC</b> console → there is no platform VPC; confirm the runtimes/gateway are not attached to
+      any customer VPC.</li>
+  </ol>
+</div>
+
+<div class="console">
+  <span class="label">Re-confirm via CLI</span>
+<pre><code>export AWS_PROFILE=agentcore AWS_REGION=us-east-1 AWS_PAGER=""
+# runtime network mode:
+aws bedrock-agentcore-control get-agent-runtime \
+  --agent-runtime-id sre_agentic_dev_supervisor-dSf6vD9ngf \
+  --query "networkConfiguration"
+# ticketing API edge auth:
+aws apigatewayv2 get-routes --api-id qu9cy8v0b7 \
+  --query "Items[].{route:RouteKey,auth:AuthorizationType,authorizer:AuthorizerId,apikey:ApiKeyRequired}"
+# live open-edge proof (returns 200 with received_auth:false):
+curl -s -X POST \
+  "https://qu9cy8v0b7.execute-api.us-east-1.amazonaws.com/tickets" \
+  -H "Content-Type: application/json" -d '{"tenant":"acme-retail"}'</code></pre>
+</div>
+
+<h2>6. Security assessment</h2>
+<h3>Strengths</h3>
+<ul>
+  <li><b>Production-path edges are auth-gated</b> — the runtimes and Gateway are public transport but
+    require SigV4 + Cognito JWT from allowed clients; reaching them over the internet achieves nothing
+    without valid credentials.</li>
+  <li><b>TLS everywhere</b> — all managed endpoints terminate HTTPS; no plaintext transport.</li>
+  <li><b>Secrets never cross to the browser</b> — the BFF pattern keeps the M2M secret server-side.</li>
+  <li><b>The one open API is inert</b> — the ticketing stub has no real backend, no data store, and no
+    side effect; an unauthenticated call only returns a fabricated id.</li>
+</ul>
+
+<h3>Findings</h3>
+<div class="finding"><span class="id pill warn">F9-A · Medium · <i>deferred to P5</i></span>
+  <b>No network isolation (no VPC / PrivateLink).</b> All components run in PUBLIC network mode; the
+  identity layer is the only perimeter. <b>Remediation:</b> for production, move AgentCore Runtime to
+  <b>VPC mode</b>, reach the data plane and Bedrock via <b>VPC endpoints / PrivateLink</b> with
+  endpoint policies, and consider a <b>private API Gateway</b> — adding a network ring behind the
+  identity checks.</div>
+<div class="finding"><span class="id pill bad">F9-B · Medium</span>
+  <b>Ticketing stub API is unauthenticated at the edge and does not reject.</b>
+  <code>AuthorizationType=NONE</code> + the Lambda returns 200 even when <code>received_auth=false</code>.
+  Safe now only because the stub is inert. <b>Remediation:</b> before any real ticketing integration,
+  put auth at the edge (IAM/JWT authorizer or at minimum enforce the injected key inside the Lambda
+  and return 401 when absent). Do not reuse this open pattern for a stateful backend.</div>
+<div class="finding"><span class="id pill warn">F9-C · Medium · <i>to improve</i></span>
+  <b>BFF has no inbound authentication.</b> <code>/api/investigate</code> will mint a token and invoke
+  the supervisor for any caller that can reach it. Contained to localhost today. <b>Remediation:</b>
+  before exposing the GUI beyond localhost, add inbound auth to the BFF (Cognito user sign-in /
+  OIDC / ALB auth) and bind it to a non-public interface. (Self-flagged in the file's own docstring.)</div>
+<div class="finding"><span class="id pill info">F9-D · Observation</span>
+  <b>No WAF / rate-limiting / DDoS controls on the public edges.</b> Public endpoints can be flooded to
+  force auth work or run up cost. <b>Remediation:</b> for production add <b>AWS WAF</b> + throttling on
+  the API Gateway and consider rate controls in front of the Gateway/runtime edges.</div>
+
+<div class="callout warn">
+  <span class="label">Verdict</span>
+  Layer 9 is the platform's <b>thinnest</b> layer by design. The edges that matter in production — the
+  runtimes and the Gateway — are <b>public transport but strongly identity-gated</b>, so there is no
+  open door into the investigation pipeline. The genuinely open edges are a <b>demo stub with no
+  backend</b> (F9-B) and a <b>localhost dev BFF</b> (F9-C) — both contained today but both
+  patterns-not-to-ship. The real gap is strategic, not a live breach: <b>network isolation (VPC /
+  PrivateLink / WAF) is an entire hardening ring that P5 has not built yet</b> (F9-A, F9-D). Until
+  then, the identity layers carry the perimeter alone.
+</div>
+
+<div class="nav">
+  <span><a href="phase-8-observability-security.html">← Layer 8: Observability as a Security Control</a></span>
+  <span><a href="phase-10-known-gaps-remediation.html">Next → Layer 10: Known Gaps &amp; Remediation (P5)</a></span>
+</div>
+
+<footer class="doc">
+  SRE Agentic Platform · Security Review · Layer 9 of 10 · Evidence captured live from account
+  001961766007 (us-east-1). Dev environment, synthetic data.
+</footer>
+
+</div>
+</body>
+</html>

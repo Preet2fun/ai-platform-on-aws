@@ -1,0 +1,12 @@
+{
+  "service": "inventory",
+  "template": "error_samples",
+  "severity": "ERROR",
+  "contains": "x | filter 1=1",
+  "window": {
+    "lookback_minutes": 30
+  },
+  "page": {
+    "limit": 20
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "service": "inventory",
+  "template": "error_samples",
+  "severity": "ERROR",
+  "contains": "timeout",
+  "window": {
+    "lookback_minutes": 30
+  },
+  "page": {
+    "limit": 20
+  }
+}

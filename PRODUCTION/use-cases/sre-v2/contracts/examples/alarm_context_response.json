@@ -1,0 +1,31 @@
+{
+  "source": "cloudwatch_alarms",
+  "query_id": "q-alm-0001",
+  "alarm": {
+    "name": "sre2-dev-tenant-a-storefront-latency-p99",
+    "state": "ALARM",
+    "reason": "Threshold crossed: 3 datapoints greater than 800",
+    "state_updated": "2026-11-20T10:15:00Z",
+    "metric": "latency_p99_ms",
+    "threshold": 800.0,
+    "service": "storefront",
+    "history": [
+      {
+        "time": "2026-11-20T10:15:00Z",
+        "state": "ALARM",
+        "reason": "Threshold crossed"
+      }
+    ]
+  },
+  "seed": {
+    "recent_change_count": 1,
+    "error_log_count": 42,
+    "top_error_messages": [
+      "upstream call to inventory timed out"
+    ],
+    "affected_services": [
+      "storefront",
+      "inventory"
+    ]
+  }
+}

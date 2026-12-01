@@ -1,0 +1,32 @@
+:root{--bg:#0d1117;--panel:#161b22;--tile:#1c2330;--line:#30363d;--text:#e6edf3;--muted:#9da7b3;--blue:#58a6ff;--green:#3fb950;--amber:#d29922;--red:#f85149;--pink:#f778ba;--orange:#ffa657}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:28px 22px 60px}
+header.doc{border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:8px}
+.crumbs{color:var(--muted);font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+h1{font-size:28px;margin:6px 0 4px}
+h2{font-size:21px;margin:38px 0 10px;padding-top:6px;border-top:1px solid var(--line)}
+h3{font-size:16px;margin:22px 0 6px;color:var(--blue)}
+.sub{color:var(--muted)}
+.meta{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;font-size:13px;color:var(--muted)}
+.meta b{color:var(--text)}
+table{width:100%;border-collapse:collapse;margin:10px 0 16px;font-size:14px}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:var(--panel);color:var(--muted);font-weight:600}
+code{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:13px}
+.callout{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:6px;padding:10px 14px;margin:14px 0}
+.callout.warn{border-left-color:var(--amber)}
+.callout.good{border-left-color:var(--green)}
+.callout .label{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.flow{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;margin:12px 0}
+.fig{color:var(--muted);font-size:12px;margin:2px 4px 0}
+ul,ol{padding-left:22px}
+li{margin:3px 0}
+.pill{display:inline-block;border-radius:10px;padding:0 8px;font-size:12px;border:1px solid var(--line)}
+.pill.planned{color:var(--amber);border-color:var(--amber)}
+.pill.ok{color:var(--green);border-color:var(--green)}
+.checks li{list-style:none;margin-left:-18px}
+.checks li:before{content:"\2610  ";color:var(--muted)}
+.nav{display:flex;justify-content:space-between;margin-top:34px;padding-top:14px;border-top:1px solid var(--line)}
+a{color:var(--blue)}
+footer.doc{margin-top:26px;color:var(--muted);font-size:12px}

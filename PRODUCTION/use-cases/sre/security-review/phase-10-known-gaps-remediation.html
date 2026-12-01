@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Security Review — Layer 10: Known Gaps &amp; Remediation (P5)</title>
+<link rel="stylesheet" href="assets/review.css" />
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc">
+  <div class="crumbs">SRE Agentic Platform · Security Review · AWS Bedrock AgentCore</div>
+  <h1>Layer 10 — Known Gaps &amp; Remediation (P5)</h1>
+  <div class="sub">Every finding from Layers 1–9, consolidated into one prioritized backlog, plus the P5 features that were never built.</div>
+  <div class="meta">
+    <span><b>Account:</b> 001961766007</span>
+    <span><b>Region:</b> us-east-1</span>
+    <span><b>Findings:</b> 26 tracked</span>
+    <span><b>Never-built (P5):</b> 4 themes</span>
+    <span><b>Status:</b> <span class="pill info">Backlog · prioritized for hardening</span></span>
+  </div>
+</header>
+
+<h2>1. What this layer is</h2>
+<p>
+This is the <b>consolidation</b> layer. Layers 1–9 each ended with findings scoped to that layer;
+this layer gathers all of them into a single, deduplicated, <b>prioritized</b> remediation backlog,
+and then adds the items that are not findings against something built but rather <b>things P5 never
+built at all</b> (Guardrails, VPC, BFF auth, reliability). The goal is one page a security lead or
+the next engineer can read to answer: "<i>what do we fix, and in what order, before this platform
+touches real tenant data?</i>"
+</p>
+
+<div class="callout term">
+  <span class="label">How to read this layer</span>
+  <ul>
+    <li><b>Severity pills:</b> <span class="pill bad">High</span> = fix before real data / prod;
+      <span class="pill warn">Medium</span> = hardening, schedule deliberately;
+      <span class="pill info">Low / Observation</span> = good hygiene, opportunistic.</li>
+    <li><b>Finding IDs</b> (<code>F1-A</code>…<code>F9-D</code>) are stable across the whole review —
+      each links back to the layer that raised it.</li>
+    <li><b>"P5" / "deferred"</b> means it was a conscious scope decision during the build, not an
+      oversight. Those are collected in §4.</li>
+    <li>An item being on this list does <b>not</b> mean the platform is insecure today. Most gaps are
+      only material <b>once real (non-synthetic) tenant data</b> flows. That transition is the
+      organizing deadline of this backlog.</li>
+  </ul>
+</div>
+
+<h2>2. The single most important thing</h2>
+<div class="callout bad">
+  <span class="label">Go-live gate for real tenant data</span>
+  The platform is safe <b>today</b> because it runs on <b>synthetic data</b> with <b>no secrets in
+  prompts or tool arguments</b>. Three things must be resolved <b>before the first real tenant
+  record flows</b>, in this order: <b>(1) F8-C</b> — stop or scope content-on-spans so prompts/tool
+  I/O aren't a PII store; <b>(2) the identity/isolation wildcards</b> (F3-A / F7-A, F4-D) — move from
+  "trusted by construction" to "enforced per-principal"; <b>(3) network isolation</b> (F9-A) — put a
+  VPC/PrivateLink ring behind the identity perimeter. Everything else is hardening that can follow.
+</div>
+
+<h2>3. Prioritized remediation backlog (all findings)</h2>
+
+<h3 class="sev">High — resolve before real tenant data / production</h3>
+<table>
+  <tr><th>ID</th><th>Layer</th><th>Finding</th><th>Remediation</th></tr>
+  <tr>
+    <td><span class="pill bad">F8-C</span></td>
+    <td><a href="phase-8-observability-security.html">8</a></td>
+    <td>Prompts, model output, and tool I/O are stored on spans (<code>CONTENT_EXTRACTION_OPT_OUT=true</code>) — a PII/sensitive-data store once data is real.</td>
+    <td>Scope content capture to non-prod/eval only; add redaction/PII-scrubbing before export; restrict read access via IAM + CMK; shorten retention for content-bearing groups.</td>
+  </tr>
+  <tr>
+    <td><span class="pill bad">F3-A</span> = <span class="pill bad">F7-A</span></td>
+    <td><a href="phase-3-cross-runtime-a2a.html">3</a>/<a href="phase-7-iam-least-privilege.html">7</a></td>
+    <td>A2A invoke policy is a <b>wildcard</b> (<code>InvokeAgentRuntime</code> on <code>sre_agentic_dev_*</code>) — every agent can invoke every other agent, not just its real callees.</td>
+    <td>Replace the shared wildcard with per-role policies scoped to each agent's actual downstream targets (supervisor→specialists; specialists→none upward).</td>
+  </tr>
+  <tr>
+    <td><span class="pill bad">F9-B</span></td>
+    <td><a href="phase-9-network-posture.html">9</a></td>
+    <td>Ticketing stub API is <code>AuthorizationType=NONE</code> and returns 200 even with no key. Inert now, but the pattern must not front a real backend.</td>
+    <td>Add edge auth (IAM/JWT authorizer) and enforce the injected key inside the Lambda (401 when absent) before any real ticketing integration.</td>
+  </tr>
+  <tr>
+    <td><span class="pill bad">P5-GUARD</span></td>
+    <td><a href="#p5">§4</a></td>
+    <td><b>No Bedrock Guardrails</b> — no content/PII/prompt-injection filtering on model I/O (never built).</td>
+    <td>Attach a Bedrock Guardrail to the agents (denied topics, PII masking, prompt-injection/jailbreak filters, grounding checks). See §4.</td>
+  </tr>
+</table>
+
+<h3 class="sev">Medium — deliberate hardening</h3>
+<table>
+  <tr><th>ID</th><th>Layer</th><th>Finding</th><th>Remediation</th></tr>
+  <tr>
+    <td><span class="pill warn">F9-A</span></td>
+    <td><a href="phase-9-network-posture.html">9</a></td>
+    <td>No VPC / PrivateLink — all components PUBLIC; identity is the only perimeter.</td>
+    <td>Move runtimes to VPC mode; reach data plane + Bedrock via VPC endpoints with endpoint policies; consider private API Gateway.</td>
+  </tr>
+  <tr>
+    <td><span class="pill warn">F4-D</span></td>
+    <td><a href="phase-4-gateway-tool-access.html">4</a></td>
+    <td>No per-agent identity/scope at the Gateway — all callers share one <code>sre-api/invoke</code> scope; the Gateway can't tell which agent is calling which tool.</td>
+    <td>Issue per-agent Cognito clients + custom scopes (e.g. <code>tools/read</code>, <code>ticketing/write</code>); enforce in a Gateway policy so each agent reaches only its tools.</td>
+  </tr>
+  <tr>
+    <td><span class="pill warn">F4-E</span></td>
+    <td><a href="phase-4-gateway-tool-access.html">4</a></td>
+    <td>One signer / no per-tool authorization — the Gateway role signs all outbound tool calls; no per-tool allow/deny.</td>
+    <td>Split Gateway targets by sensitivity with separate roles/credentials; add per-tool authorization in the policy engine.</td>
+  </tr>
+  <tr>
+    <td><span class="pill warn">F5-A</span></td>
+    <td><a href="phase-5-secrets-credential-vault.html">5</a></td>
+    <td>Gateway-caller secret has no rotation (<code>RotationEnabled=null</code>).</td>
+    <td>Enable Secrets Manager rotation (Cognito client secret rotation + Lambda rotator) on a schedule.</td>
+  </tr>
+  <tr>
+    <td><span class="pill warn">F5-B</span> + <span class="pill warn">F8-B</span></td>
+    <td><a href="phase-5-secrets-credential-vault.html">5</a>/<a href="phase-8-observability-security.html">8</a></td>
+    <td>No customer-managed KMS key on the gateway secret or on the content-bearing log groups (<code>KmsKeyId=null</code>).</td>
+    <td>Introduce a CMK for secrets and for span/log groups holding content — key-level access control + independent revocation/audit point.</td>
+  </tr>
+  <tr>
+    <td><span class="pill warn">F5-C</span></td>
+    <td><a href="phase-5-secrets-credential-vault.html">5</a></td>
+    <td>Single shared gateway-caller secret across agents — no per-agent credential separation.</td>
+    <td>Pairs with F4-D: per-agent clients/secrets so a leaked credential is scoped to one agent.</td>
+  </tr>
+  <tr>
+    <td><span class="pill warn">F7-B</span></td>
+    <td><a href="phase-7-iam-least-privilege.html">7</a></td>
+    <td><code>logs:PutResourcePolicy</code> granted on <code>*</code> in runtime-exec.</td>
+    <td>Scope to the specific log-group resource(s) the runtime actually manages.</td>
+  </tr>
+  <tr>
+    <td><span class="pill warn">F7-C</span></td>
+    <td><a href="phase-7-iam-least-privilege.html">7</a></td>
+    <td>Regression — <code>cloudwatch:PutMetricData</code> lost its namespace condition in runtime-exec.</td>
+    <td>Restore the <code>cloudwatch:namespace</code> condition so metrics can only be written to the platform namespace.</td>
+  </tr>
+  <tr>
+    <td><span class="pill warn">F8-A</span></td>
+    <td><a href="phase-8-observability-security.html">8</a></td>
+    <td>Legacy tools runtime log group has unbounded retention (<code>null</code>).</td>
+    <td>Set retention, or decommission the legacy tools runtime (superseded by the Gateway in Layer 4, no longer in the request path).</td>
+  </tr>
+  <tr>
+    <td><span class="pill warn">F9-C</span></td>
+    <td><a href="phase-9-network-posture.html">9</a></td>
+    <td>BFF has no inbound auth — would be an open proxy to the supervisor if exposed beyond localhost.</td>
+    <td>Add inbound auth (Cognito user sign-in / OIDC / ALB auth) and bind to a non-public interface before exposing the GUI.</td>
+  </tr>
+  <tr>
+    <td><span class="pill warn">F6-B</span></td>
+    <td><a href="phase-6-data-isolation.html">6</a></td>
+    <td>Tools trust the <code>tenant_id</code> argument passed to them — the isolation boundary is the verified-tenant resolution upstream, not the tool itself.</td>
+    <td>Have tools derive tenant from the verified session context rather than a passed argument, or validate the arg against the verified tenant.</td>
+  </tr>
+</table>
+
+<h3 class="sev">Low / Observation — hygiene &amp; opportunistic</h3>
+<table>
+  <tr><th>ID</th><th>Layer</th><th>Finding</th><th>Remediation</th></tr>
+  <tr><td><span class="pill info">F1-A</span></td><td><a href="phase-1-inbound-authentication.html">1</a></td><td>JWT carries no <code>tenant</code> claim — tenant is resolved from a client→tenant map, not the token.</td><td>Acceptable (map is server-side authoritative); optionally add a tenant claim via a Cognito pre-token-generation trigger for defense-in-depth.</td></tr>
+  <tr><td><span class="pill info">F1-B/C/D</span></td><td><a href="phase-1-inbound-authentication.html">1</a></td><td>Token lifetime 1h, AdminCreateOnly pool, no public sign-up — observations, all sound for M2M.</td><td>No action; documented as intentional posture.</td></tr>
+  <tr><td><span class="pill info">F2-A/B/C</span></td><td><a href="phase-2-tenant-isolation.html">2</a></td><td>Spoof rejection verified live (424/403); tenant map env-driven; non-leaking errors.</td><td>No action; keep the map in sync with client provisioning.</td></tr>
+  <tr><td><span class="pill info">F6-A</span></td><td><a href="phase-6-data-isolation.html">6</a></td><td>Memory/data isolation is an <b>infrastructure boundary</b> (namespaces + scenario dirs), fine for synthetic data.</td><td>For real data add per-tenant encryption context / row-level scoping; revisit with F8-C.</td></tr>
+  <tr><td><span class="pill info">F6-C</span></td><td><a href="phase-6-data-isolation.html">6</a></td><td>Cross-tenant tool requests return non-leaking 404s (verified live).</td><td>No action; good behavior.</td></tr>
+  <tr><td><span class="pill info">F7-D</span></td><td><a href="phase-7-iam-least-privilege.html">7</a></td><td>Unused memory <code>Delete*</code> permission present.</td><td>Remove the unused action from the memory data-plane policy.</td></tr>
+  <tr><td><span class="pill info">F7-E</span></td><td><a href="phase-7-iam-least-privilege.html">7</a></td><td>Some <code>*</code> resources are unavoidable (service APIs that don't support resource-level scoping).</td><td>No action; documented as a known service limitation.</td></tr>
+  <tr><td><span class="pill info">F5-D</span></td><td><a href="phase-5-secrets-credential-vault.html">5</a></td><td>Verified: no secret leaks into runtime env (only ARNs); ticketing key held in the vault, never on the wire.</td><td>No action; this is a strength.</td></tr>
+  <tr><td><span class="pill info">F8-D</span></td><td><a href="phase-8-observability-security.html">8</a></td><td>Security events (spoof 403) recorded but not alerted.</td><td>Metric filter on the spoof/403 pattern → SNS (extend the existing alarm topic).</td></tr>
+  <tr><td><span class="pill info">F9-D</span></td><td><a href="phase-9-network-posture.html">9</a></td><td>No WAF / rate-limiting on public edges.</td><td>Add AWS WAF + throttling on API Gateway and in front of the Gateway/runtime edges for production.</td></tr>
+</table>
+
+<h2 id="p5">4. Never-built — the P5 scope that was deferred</h2>
+<p>These are not findings against a weak implementation; they are <b>capabilities the build
+deliberately did not include</b>. They belong here so the backlog is honest about what is missing
+entirely versus what exists but needs tightening.</p>
+
+<div class="finding"><span class="id pill bad">P5-GUARD · High</span>
+  <b>No Bedrock Guardrails.</b> There is no managed content filtering on model input/output — no
+  denied-topics policy, no PII detection/masking, no prompt-injection or jailbreak filter, no
+  grounding/relevance check. For an autonomous agent that reads telemetry and proposes changes, this
+  is the biggest missing <i>model-layer</i> control. <b>Remediation:</b> create a Bedrock Guardrail
+  and attach it to every agent's model invocation; start with PII masking + prompt-injection filters
+  + denied topics, then add contextual-grounding checks on the investigator's conclusions.</div>
+
+<div class="finding"><span class="id pill warn">P5-VPC · Medium</span>
+  <b>No VPC / network isolation</b> (same as F9-A, restated as a deferred capability). The entire
+  platform runs on PUBLIC managed endpoints. <b>Remediation:</b> VPC mode for runtimes, PrivateLink
+  for the data plane + Bedrock, private API Gateway, WAF — a full network ring behind identity.</div>
+
+<div class="finding"><span class="id pill warn">P5-BFF · Medium</span>
+  <b>BFF inbound auth never built</b> (same as F9-C). The GUI backend authenticates to the platform
+  but nothing authenticates <i>to</i> the GUI backend. <b>Remediation:</b> Cognito-hosted user sign-in
+  or OIDC in front of <code>gui/server.py</code>, plus binding it off the public interface.</div>
+
+<div class="finding"><span class="id pill info">P5-REL · Low (reliability, not security)</span>
+  <b>Intermittent batch-run stall.</b> The eval/batch investigation path occasionally stalls mid-run.
+  Not a security finding, but it affects the <i>availability</i> pillar and the trustworthiness of the
+  audit trail (a stalled run leaves a partial trace). <b>Remediation:</b> add per-A2A-hop timeouts +
+  retry/backoff + a dead-man's-switch so a stalled investigation fails closed and is observable.</div>
+
+<h2>5. Coverage map — findings by layer</h2>
+<div class="flow">
+<svg viewBox="0 0 960 300" width="100%" role="img" aria-label="Findings coverage by layer" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <text x="20" y="24" fill="#9da7b3" font-size="11">Each row = one layer. Pills = findings raised there (red High · amber Medium · blue Low/Obs).</text>
+  <!-- rows -->
+  <g font-size="11">
+    <text x="20" y="58" fill="#e6edf3">L1 Inbound auth</text>
+    <rect x="200" y="47" width="60" height="18" rx="4" fill="#1f6feb33" stroke="#58a6ff"/><text x="210" y="60" fill="#58a6ff">F1-A</text>
+    <rect x="270" y="47" width="90" height="18" rx="4" fill="#1f6feb33" stroke="#58a6ff"/><text x="280" y="60" fill="#58a6ff">F1-B/C/D</text>
+
+    <text x="20" y="86" fill="#e6edf3">L2 Tenant isolation</text>
+    <rect x="200" y="75" width="90" height="18" rx="4" fill="#1f6feb33" stroke="#58a6ff"/><text x="210" y="88" fill="#58a6ff">F2-A/B/C</text>
+
+    <text x="20" y="114" fill="#e6edf3">L3 A2A</text>
+    <rect x="200" y="103" width="60" height="18" rx="4" fill="#f8514933" stroke="#f85149"/><text x="210" y="116" fill="#f85149">F3-A</text>
+
+    <text x="20" y="142" fill="#e6edf3">L4 Gateway/tools</text>
+    <rect x="200" y="131" width="60" height="18" rx="4" fill="#d2992233" stroke="#d29922"/><text x="210" y="144" fill="#d29922">F4-D</text>
+    <rect x="270" y="131" width="60" height="18" rx="4" fill="#d2992233" stroke="#d29922"/><text x="280" y="144" fill="#d29922">F4-E</text>
+
+    <text x="20" y="170" fill="#e6edf3">L5 Secrets/vault</text>
+    <rect x="200" y="159" width="60" height="18" rx="4" fill="#d2992233" stroke="#d29922"/><text x="210" y="172" fill="#d29922">F5-A</text>
+    <rect x="270" y="159" width="60" height="18" rx="4" fill="#d2992233" stroke="#d29922"/><text x="280" y="172" fill="#d29922">F5-B</text>
+    <rect x="340" y="159" width="60" height="18" rx="4" fill="#d2992233" stroke="#d29922"/><text x="350" y="172" fill="#d29922">F5-C</text>
+    <rect x="410" y="159" width="60" height="18" rx="4" fill="#1f6feb33" stroke="#58a6ff"/><text x="420" y="172" fill="#58a6ff">F5-D</text>
+
+    <text x="20" y="198" fill="#e6edf3">L6 Data isolation</text>
+    <rect x="200" y="187" width="60" height="18" rx="4" fill="#1f6feb33" stroke="#58a6ff"/><text x="210" y="200" fill="#58a6ff">F6-A</text>
+    <rect x="270" y="187" width="60" height="18" rx="4" fill="#d2992233" stroke="#d29922"/><text x="280" y="200" fill="#d29922">F6-B</text>
+    <rect x="340" y="187" width="60" height="18" rx="4" fill="#1f6feb33" stroke="#58a6ff"/><text x="350" y="200" fill="#58a6ff">F6-C</text>
+
+    <text x="20" y="226" fill="#e6edf3">L7 IAM</text>
+    <rect x="200" y="215" width="60" height="18" rx="4" fill="#f8514933" stroke="#f85149"/><text x="210" y="228" fill="#f85149">F7-A</text>
+    <rect x="270" y="215" width="60" height="18" rx="4" fill="#d2992233" stroke="#d29922"/><text x="280" y="228" fill="#d29922">F7-B</text>
+    <rect x="340" y="215" width="60" height="18" rx="4" fill="#d2992233" stroke="#d29922"/><text x="350" y="228" fill="#d29922">F7-C</text>
+    <rect x="410" y="215" width="60" height="18" rx="4" fill="#1f6feb33" stroke="#58a6ff"/><text x="420" y="228" fill="#58a6ff">F7-D</text>
+    <rect x="480" y="215" width="60" height="18" rx="4" fill="#1f6feb33" stroke="#58a6ff"/><text x="490" y="228" fill="#58a6ff">F7-E</text>
+
+    <text x="20" y="254" fill="#e6edf3">L8 Observability</text>
+    <rect x="200" y="243" width="60" height="18" rx="4" fill="#d2992233" stroke="#d29922"/><text x="210" y="256" fill="#d29922">F8-A</text>
+    <rect x="270" y="243" width="60" height="18" rx="4" fill="#d2992233" stroke="#d29922"/><text x="280" y="256" fill="#d29922">F8-B</text>
+    <rect x="340" y="243" width="60" height="18" rx="4" fill="#f8514933" stroke="#f85149"/><text x="350" y="256" fill="#f85149">F8-C</text>
+    <rect x="410" y="243" width="60" height="18" rx="4" fill="#1f6feb33" stroke="#58a6ff"/><text x="420" y="256" fill="#58a6ff">F8-D</text>
+
+    <text x="20" y="282" fill="#e6edf3">L9 Network</text>
+    <rect x="200" y="271" width="60" height="18" rx="4" fill="#d2992233" stroke="#d29922"/><text x="210" y="284" fill="#d29922">F9-A</text>
+    <rect x="270" y="271" width="60" height="18" rx="4" fill="#f8514933" stroke="#f85149"/><text x="280" y="284" fill="#f85149">F9-B</text>
+    <rect x="340" y="271" width="60" height="18" rx="4" fill="#d2992233" stroke="#d29922"/><text x="350" y="284" fill="#d29922">F9-C</text>
+    <rect x="410" y="271" width="60" height="18" rx="4" fill="#1f6feb33" stroke="#58a6ff"/><text x="420" y="284" fill="#58a6ff">F9-D</text>
+  </g>
+  <!-- P5 column -->
+  <rect x="640" y="47" width="300" height="242" rx="8" fill="#161b22" stroke="#30363d"/>
+  <text x="658" y="70" fill="#9da7b3" font-size="11">Never-built (P5)</text>
+  <rect x="658" y="82" width="140" height="18" rx="4" fill="#f8514933" stroke="#f85149"/><text x="668" y="95" fill="#f85149" font-size="11">P5-GUARD Guardrails</text>
+  <rect x="658" y="110" width="110" height="18" rx="4" fill="#d2992233" stroke="#d29922"/><text x="668" y="123" fill="#d29922" font-size="11">P5-VPC Network</text>
+  <rect x="658" y="138" width="110" height="18" rx="4" fill="#d2992233" stroke="#d29922"/><text x="668" y="151" fill="#d29922" font-size="11">P5-BFF Auth</text>
+  <rect x="658" y="166" width="150" height="18" rx="4" fill="#1f6feb33" stroke="#58a6ff"/><text x="668" y="179" fill="#58a6ff" font-size="11">P5-REL Reliability</text>
+  <text x="658" y="210" fill="#9da7b3" font-size="10">Deliberate scope cuts, not</text>
+  <text x="658" y="225" fill="#9da7b3" font-size="10">implementation defects.</text>
+</svg>
+</div>
+
+<h2>6. Closing assessment</h2>
+<div class="callout good">
+  <span class="label">What is genuinely strong</span>
+  The platform has a <b>real, layered identity perimeter</b>: SigV4 + Cognito JWT inbound, a
+  live-verified tenant-spoof rejection, scoped Bedrock/memory IAM, a credential vault that keeps
+  secrets off the wire and out of prompts, infrastructure-level tenant data isolation, and an
+  exemplary end-to-end audit trail. Every one of these was <b>verified against live AWS state</b>,
+  not assumed.
+</div>
+<div class="callout warn">
+  <span class="label">What this backlog says</span>
+  Nothing here is a live breach. The pattern across the findings is consistent and honest: the build
+  reached "<b>correct by construction / trusted by convention</b>" and stopped short of "<b>enforced
+  per-principal with a second ring</b>." The three High items (content-on-spans, the A2A/IAM
+  wildcards, the open stub edge) plus the never-built Guardrails are the gate to real tenant data;
+  the Medium items are the deliberate hardening pass; the Low items are hygiene. Worked top-down,
+  this list takes the platform from a sound dev posture to a production-defensible one.
+</div>
+
+<div class="callout info">
+  <span class="label">Recommended order of attack</span>
+  <ol>
+    <li><b>P5-GUARD</b> — attach Bedrock Guardrails (biggest missing model-layer control).</li>
+    <li><b>F8-C</b> — scope/redact content-on-spans before real data.</li>
+    <li><b>F3-A/F7-A + F4-D</b> — de-wildcard A2A and give agents per-principal identity/scope.</li>
+    <li><b>F9-A / P5-VPC</b> — add the network isolation ring.</li>
+    <li><b>F9-B, F9-C/P5-BFF</b> — close the open stub edge and add BFF auth.</li>
+    <li><b>F5-A/B, F8-A/B, F7-B/C</b> — rotation, CMKs, retention, IAM tightening.</li>
+    <li><b>Low/Obs + P5-REL</b> — alerting, WAF, unused-permission cleanup, batch-run reliability.</li>
+  </ol>
+</div>
+
+<div class="nav">
+  <span><a href="phase-9-network-posture.html">← Layer 9: Network Posture</a></span>
+  <span><a href="index.html">Back to index →</a></span>
+</div>
+
+<footer class="doc">
+  SRE Agentic Platform · Security Review · Layer 10 of 10 · Findings consolidated from live evidence
+  captured across Layers 1–9 (account 001961766007, us-east-1). Dev environment, synthetic data.
+</footer>
+
+</div>
+</body>
+</html>

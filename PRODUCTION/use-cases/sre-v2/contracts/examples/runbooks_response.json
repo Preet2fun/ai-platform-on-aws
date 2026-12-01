@@ -1,0 +1,14 @@
+{
+  "source": "runbook_store",
+  "query_id": "q-rb-0001",
+  "untrusted_content": true,
+  "runbooks": [
+    {
+      "runbook_id": "rb-latency-01",
+      "title": "Latency regression after deploy",
+      "section": "Checks",
+      "text": "Compare p99 before and after the last deploy. Check the dependency latency panel.",
+      "updated_at": "2026-11-20T10:00:00Z"
+    }
+  ]
+}

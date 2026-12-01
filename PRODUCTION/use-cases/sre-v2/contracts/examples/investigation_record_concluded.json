@@ -1,0 +1,152 @@
+{
+  "investigation_id": "inv-7k3m9q2x",
+  "tenant_id": "tenant-a",
+  "trigger": {
+    "type": "alarm",
+    "alarm_name": "sre2-dev-tenant-a-storefront-latency-p99",
+    "dedupe_key": "sre2-dev-tenant-a-storefront-latency-p99#2026-11-20T10:15"
+  },
+  "status": "concluded",
+  "terminal_reason": "completed",
+  "created_at": "2026-11-20T10:15:00Z",
+  "started_at": "2026-11-20T10:16:00Z",
+  "ended_at": "2026-11-20T10:20:00Z",
+  "hypotheses": [
+    {
+      "hypothesis_id": "H1",
+      "statement": "A deploy of storefront introduced a latency regression",
+      "category": "bad_deploy",
+      "status": "confirmed",
+      "confidence": 0.84,
+      "evidence_ids": [
+        "E1",
+        "E2"
+      ]
+    },
+    {
+      "hypothesis_id": "H2",
+      "statement": "The inventory dependency is slow",
+      "category": "dependency_failure",
+      "status": "rejected",
+      "confidence": 0.1,
+      "evidence_ids": [
+        "E3"
+      ],
+      "rejection_reason": "inventory p99 stayed flat at 40 ms during the window"
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "E1",
+      "hypothesis_id": "H1",
+      "tool": "metrics",
+      "tool_call_id": "tc-01",
+      "query_id": "q-metrics-0001",
+      "window": {
+        "start": "2026-11-20T10:00:00Z",
+        "end": "2026-11-20T10:30:00Z"
+      },
+      "observation": "storefront p99 rose from 180 to 950 ms at 10:11",
+      "supports": "supports",
+      "strength": 3,
+      "retrieved_at": "2026-11-20T10:31:00Z"
+    },
+    {
+      "evidence_id": "E2",
+      "hypothesis_id": "H1",
+      "tool": "changes",
+      "tool_call_id": "tc-02",
+      "query_id": "q-chg-0001",
+      "window": {
+        "start": "2026-11-20T10:00:00Z",
+        "end": "2026-11-20T10:30:00Z"
+      },
+      "observation": "task definition revision 12 deployed at 10:10",
+      "supports": "supports",
+      "strength": 3,
+      "retrieved_at": "2026-11-20T10:31:00Z"
+    },
+    {
+      "evidence_id": "E3",
+      "hypothesis_id": "H2",
+      "tool": "metrics",
+      "tool_call_id": "tc-03",
+      "query_id": "q-metrics-0002",
+      "window": {
+        "start": "2026-11-20T10:00:00Z",
+        "end": "2026-11-20T10:30:00Z"
+      },
+      "observation": "inventory p99 flat at 40 ms",
+      "supports": "refutes",
+      "strength": 2,
+      "retrieved_at": "2026-11-20T10:32:00Z"
+    }
+  ],
+  "conclusion": {
+    "outcome": "concluded",
+    "root_cause_hypothesis_id": "H1",
+    "summary": "A storefront deploy at 10:10 introduced the latency regression.",
+    "confidence": 0.84,
+    "timeline": [
+      {
+        "time": "2026-11-20T10:10:00Z",
+        "event": "Task definition revision 12 deployed",
+        "evidence_ids": [
+          "E2"
+        ]
+      },
+      {
+        "time": "2026-11-20T10:11:00Z",
+        "event": "storefront p99 rises to 950 ms",
+        "evidence_ids": [
+          "E1"
+        ]
+      }
+    ],
+    "limitations": []
+  },
+  "proposals": [
+    {
+      "proposal_id": "prop-a1b2",
+      "title": "Roll storefront back to the previous task definition revision",
+      "rationale": "Latency regression started within a minute of revision 12 and no other change or dependency anomaly was found.",
+      "steps": [
+        {
+          "order": 1,
+          "action": "Update the storefront service to task definition revision 11",
+          "risk": "low",
+          "reversible": true
+        }
+      ],
+      "verification_checks": [
+        "storefront p99 returns below 300 ms within 10 minutes"
+      ],
+      "rollback": [
+        "Update the service back to revision 12"
+      ],
+      "evidence_ids": [
+        "E1",
+        "E2"
+      ],
+      "requires_human_approval": true,
+      "executed": false
+    }
+  ],
+  "usage": {
+    "input_tokens": 206000,
+    "output_tokens": 16300,
+    "tool_calls": 15,
+    "cost_usd_estimate": 0.97,
+    "wall_clock_s": 241.0
+  },
+  "versions": {
+    "agents": {
+      "supervisor": "0.1.0",
+      "investigator": "0.1.0"
+    },
+    "prompt_set": "ps-001",
+    "tool_contract": "2.0",
+    "guardrail": "gr-1"
+  },
+  "ttl_epoch": 1796000000
+}

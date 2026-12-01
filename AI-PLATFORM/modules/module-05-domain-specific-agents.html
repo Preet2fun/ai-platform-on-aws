@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Module 5 — Domain-Specific Agent Applications</title>
+<link rel="stylesheet" href="assets/notes.css" />
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc">
+  <div class="crumbs">AI-PLATFORM · Module notes · Domain specialization</div>
+  <h1>Module 5 — Domain-Specific Agent Applications</h1>
+  <div class="sub">How to turn a capable general agent into a reliably correct specialist: the reliability gap, reliability thresholds, the four levers, the four-layer domain prompt, knowledge corpus design, domain evaluation, and composing domain agents.</div>
+  <div class="meta">
+    <span><b>Series:</b> AWS Marketplace AI agent learning series</span>
+    <span><b>Scope:</b> use-case-agnostic</span>
+    <span><b>Basis:</b> module diagrams + generic module text</span>
+  </div>
+</header>
+
+<h2>0. Takeaways</h2>
+<ul>
+  <li>A general agent is a capable generalist but an <b>inconsistent specialist</b>. Specialization is not restriction; it is <b>focusing</b> general reasoning on a domain.</li>
+  <li><b>Set the reliability target before building.</b> The target dictates corpus depth, evaluation size and rollout policy: about 80 to 85% for internal productivity tools, 90 to 95% for customer-facing, about 99% for safety-critical.</li>
+  <li>Four levers do all the work: <b>system prompt</b> (primary, but overridable), <b>knowledge corpus</b> (grounding), <b>tool selection</b> (scoping), <b>guardrails</b> (unconditional enforcement).</li>
+  <li><b>Rule of thumb:</b> if it affects quality, tune the prompt and corpus. If it affects safety or liability, enforce it in guardrails, outside the model's reasoning.</li>
+  <li>The domain prompt is a <b>four-layer contract</b>: role and authority, knowledge context, behavioral constraints, communication norms.</li>
+  <li>Most retrieval failures are <b>"no relevant chunk found"</b>, not "wrong chunk". Design the corpus for relevance, freshness and coverage, and chunk by document type.</li>
+  <li>Evaluate on the <b>real input distribution</b>, not engineers' assumptions. Automate the high-volume layer, human-review the edges, and turn every annotation into a new test case.</li>
+  <li>Domain agents are components. Give them explicit task and output schemas, structured out-of-scope errors, independent versions, and evaluate the whole journey before promotion.</li>
+</ul>
+
+<h2>1. The reliability gap</h2>
+<div class="flow">
+<svg viewBox="0 0 960 360" width="100%" role="img" aria-label="General agent adapted by a domain specialization layer into domain agents" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="e1" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <rect x="300" y="10" width="360" height="56" rx="10" fill="#30363d"/>
+  <text x="480" y="34" fill="#e6edf3" font-size="14" font-weight="600" text-anchor="middle">General-purpose agent</text>
+  <text x="480" y="53" fill="#9da7b3" font-size="11" text-anchor="middle">broad reasoning · no domain constraints · high variance</text>
+  <line x1="480" y1="66" x2="480" y2="96" stroke="#58a6ff" stroke-width="2" marker-end="url(#e1)"/>
+  <rect x="20" y="98" width="920" height="120" rx="12" fill="#0b3d91"/>
+  <text x="480" y="122" fill="#fff" font-size="14" font-weight="600" text-anchor="middle">Domain specialization layer</text>
+  <g font-size="11">
+    <rect x="40" y="136" width="200" height="66" rx="8" fill="#1f6feb"/><text x="140" y="158" fill="#fff" font-weight="600" text-anchor="middle">System prompt</text><text x="140" y="176" fill="#dbe9ff" font-size="10" text-anchor="middle">domain persona and</text><text x="140" y="190" fill="#dbe9ff" font-size="10" text-anchor="middle">constraints</text>
+    <rect x="260" y="136" width="200" height="66" rx="8" fill="#1f6feb"/><text x="360" y="158" fill="#fff" font-weight="600" text-anchor="middle">Knowledge corpus</text><text x="360" y="176" fill="#dbe9ff" font-size="10" text-anchor="middle">domain-specific retrieval</text><text x="360" y="190" fill="#dbe9ff" font-size="10" text-anchor="middle">grounding</text>
+    <rect x="480" y="136" width="200" height="66" rx="8" fill="#1f6feb"/><text x="580" y="158" fill="#fff" font-weight="600" text-anchor="middle">Tool selection</text><text x="580" y="176" fill="#dbe9ff" font-size="10" text-anchor="middle">domain-scoped tools</text><text x="580" y="190" fill="#dbe9ff" font-size="10" text-anchor="middle">only</text>
+    <rect x="700" y="136" width="220" height="66" rx="8" fill="#1f6feb"/><text x="810" y="158" fill="#fff" font-weight="600" text-anchor="middle">Guardrails and constraints</text><text x="810" y="176" fill="#dbe9ff" font-size="10" text-anchor="middle">domain rules, compliance,</text><text x="810" y="190" fill="#dbe9ff" font-size="10" text-anchor="middle">output form</text>
+  </g>
+  <g stroke="#58a6ff" stroke-width="2"><line x1="200" y1="218" x2="170" y2="256" marker-end="url(#e1)"/><line x1="480" y1="218" x2="480" y2="256" marker-end="url(#e1)"/><line x1="760" y1="218" x2="790" y2="256" marker-end="url(#e1)"/></g>
+  <g font-size="12">
+    <rect x="40" y="258" width="260" height="92" rx="10" fill="#1c2330" stroke="#ffa657"/><text x="170" y="282" fill="#ffa657" font-weight="600" text-anchor="middle">Domain agent A</text><text x="170" y="304" fill="#9da7b3" font-size="10" text-anchor="middle">own prompt, corpus, tools, guardrails</text><text x="170" y="320" fill="#9da7b3" font-size="10" text-anchor="middle">own evaluation set and version</text>
+    <rect x="350" y="258" width="260" height="92" rx="10" fill="#1c2330" stroke="#3fb950"/><text x="480" y="282" fill="#3fb950" font-weight="600" text-anchor="middle">Domain agent B</text><text x="480" y="304" fill="#9da7b3" font-size="10" text-anchor="middle">own prompt, corpus, tools, guardrails</text><text x="480" y="320" fill="#9da7b3" font-size="10" text-anchor="middle">own evaluation set and version</text>
+    <rect x="660" y="258" width="260" height="92" rx="10" fill="#1c2330" stroke="#d2a8ff"/><text x="790" y="282" fill="#d2a8ff" font-weight="600" text-anchor="middle">Domain agent C</text><text x="790" y="304" fill="#9da7b3" font-size="10" text-anchor="middle">own prompt, corpus, tools, guardrails</text><text x="790" y="320" fill="#9da7b3" font-size="10" text-anchor="middle">own evaluation set and version</text>
+  </g>
+</svg>
+<div class="fig">Fig 1. The same general agent becomes different specialists by changing the four levers, not the architecture.</div>
+</div>
+<table>
+  <tr><th></th><th>General capability (out of the box)</th><th>Domain reliability (what production needs)</th></tr>
+  <tr><td>Coverage</td><td>Broad, trained across many domains</td><td>Depth on the target domain only</td></tr>
+  <tr><td>Reasoning</td><td>Coherent across most topics</td><td>Channeled through domain-specific patterns</td></tr>
+  <tr><td>Consistency</td><td>Variable, acceptable on common inputs</td><td>Stable across the full input distribution</td></tr>
+  <tr><td>Edge cases</td><td>Silent failure modes, subtly wrong output</td><td>Explicit handling, measured by evaluation</td></tr>
+  <tr><td>Threshold</td><td>Typically 80 to 90% on unspecialized tasks</td><td>90 to 95% customer-facing; about 99% safety-critical</td></tr>
+</table>
+<p>What goes wrong without specialization (module text): the agent applies reasoning patterns from an adjacent domain that are subtly wrong here, ignores tone or format norms, reaches for a general tool where a purpose-built one is more accurate, or answers correctly but in a form the interface cannot use (for example too long for the medium). Each maps to one lever.</p>
+<div class="callout">
+  <span class="label">Architecture does not change</span>
+  Domain specialization reuses the building blocks from Module 2 (reasoning loop, memory, tools, state). What changes is how they are configured and composed.
+</div>
+
+<h2>2. Set the reliability threshold before building</h2>
+<div class="flow">
+<svg viewBox="0 0 960 250" width="100%" role="img" aria-label="Reliability thresholds by risk class" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="12">
+    <text x="20" y="62" fill="#58a6ff" font-size="44" font-weight="700">80–85%</text>
+    <text x="250" y="40" fill="#e6edf3" font-weight="600" font-size="14">Internal productivity tools</text>
+    <text x="250" y="60" fill="#9da7b3">Users can spot and fix errors; low cost of inconsistency.</text>
+    <text x="250" y="78" fill="#9da7b3" font-size="11">Examples: drafting helpers, review assistants, internal companions.</text>
+    <line x1="20" y1="94" x2="940" y2="94" stroke="#30363d"/>
+    <text x="20" y="150" fill="#ffa657" font-size="44" font-weight="700">90–95%</text>
+    <text x="250" y="128" fill="#e6edf3" font-weight="600" font-size="14">Customer-facing interactions</text>
+    <text x="250" y="148" fill="#9da7b3">Errors erode trust and often cannot be undone afterwards.</text>
+    <text x="250" y="166" fill="#9da7b3" font-size="11">Examples: support automation, sales and engagement agents, onboarding.</text>
+    <line x1="20" y1="182" x2="940" y2="182" stroke="#30363d"/>
+    <text x="20" y="238" fill="#f85149" font-size="44" font-weight="700">~99%</text>
+    <text x="250" y="216" fill="#e6edf3" font-weight="600" font-size="14">Safety-critical domains</text>
+    <text x="250" y="236" fill="#9da7b3">Incorrect output has legal, medical or financial consequences.</text>
+  </g>
+</svg>
+<div class="fig">Fig 2. Reliability targets by consequence of error.</div>
+</div>
+<ul>
+  <li><b>The threshold drives the engineering:</b> corpus depth, size of the evaluation set, and rollout policy (gradual traffic shift, human review) all scale with it.</li>
+  <li><b>Measured, not aspirational.</b> Thresholds must be observed on a domain-representative golden dataset, not a hand-picked demo set.</li>
+  <li><b>Common pitfall:</b> a general agent at 92% on a hand-picked set can fall to about 75% on the domain-representative distribution. That gap is a production failure.</li>
+</ul>
+
+<h2>3. The four levers of domain adaptation</h2>
+<div class="flow">
+<svg viewBox="0 0 960 250" width="100%" role="img" aria-label="Four levers with role and limit" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="11">
+    <rect x="10" y="10" width="225" height="230" rx="10" fill="#1c2330" stroke="#58a6ff"/><text x="122" y="34" fill="#58a6ff" font-size="14" font-weight="600" text-anchor="middle">System prompt</text><text x="122" y="52" fill="#9da7b3" font-size="11" text-anchor="middle">primary mechanism</text>
+    <text x="22" y="80" fill="#e6edf3">Encodes persona, priorities,</text><text x="22" y="95" fill="#e6edf3">refusals, uncertainty handling</text><text x="22" y="110" fill="#e6edf3">and communication norms.</text>
+    <text x="22" y="160" fill="#f0883e" font-weight="600">Limit</text><text x="22" y="177" fill="#9da7b3">Overridable by adversarial</text><text x="22" y="192" fill="#9da7b3">input; not sufficient alone.</text>
+    <rect x="245" y="10" width="225" height="230" rx="10" fill="#1c2330" stroke="#3fb950"/><text x="357" y="34" fill="#3fb950" font-size="14" font-weight="600" text-anchor="middle">Knowledge corpus</text><text x="357" y="52" fill="#9da7b3" font-size="11" text-anchor="middle">retrieval grounding</text>
+    <text x="257" y="80" fill="#e6edf3">Domain documents, facts and</text><text x="257" y="95" fill="#e6edf3">policies retrieved at inference.</text><text x="257" y="110" fill="#e6edf3">Bounded by relevance, accuracy,</text><text x="257" y="125" fill="#e6edf3">freshness and coverage.</text>
+    <text x="257" y="160" fill="#f0883e" font-weight="600">Limit</text><text x="257" y="177" fill="#9da7b3">Curation effort must match the</text><text x="257" y="192" fill="#9da7b3">prompt engineering effort.</text>
+    <rect x="480" y="10" width="225" height="230" rx="10" fill="#1c2330" stroke="#ffa657"/><text x="592" y="34" fill="#ffa657" font-size="14" font-weight="600" text-anchor="middle">Tool selection</text><text x="592" y="52" fill="#9da7b3" font-size="11" text-anchor="middle">capability scoping</text>
+    <text x="492" y="80" fill="#e6edf3">Which tools the agent may</text><text x="492" y="95" fill="#e6edf3">invoke. Scoping improves quality</text><text x="492" y="110" fill="#e6edf3">(no wrong tools for the task)</text><text x="492" y="125" fill="#e6edf3">and security (smaller blast radius).</text>
+    <text x="492" y="160" fill="#f0883e" font-weight="600">Rule</text><text x="492" y="177" fill="#9da7b3">Read and routing tools are not</text><text x="492" y="192" fill="#9da7b3">action tools. Scope ruthlessly.</text>
+    <rect x="715" y="10" width="235" height="230" rx="10" fill="#1c2330" stroke="#f85149"/><text x="832" y="34" fill="#f85149" font-size="14" font-weight="600" text-anchor="middle">Guardrails</text><text x="832" y="52" fill="#9da7b3" font-size="11" text-anchor="middle">unconditional enforcement</text>
+    <text x="727" y="80" fill="#e6edf3">What the agent must never do in</text><text x="727" y="95" fill="#e6edf3">this domain, enforced at the</text><text x="727" y="110" fill="#e6edf3">guardrail layer, not in the prompt.</text>
+    <text x="727" y="160" fill="#f0883e" font-weight="600">Requirement</text><text x="727" y="177" fill="#9da7b3">Must survive the model's own</text><text x="727" y="192" fill="#9da7b3">reasoning attempts to override.</text>
+  </g>
+</svg>
+<div class="fig">Fig 3. What each lever does and where it stops working.</div>
+</div>
+<div class="callout good">
+  <span class="label">Rule of thumb</span>
+  If it affects <b>quality</b>, tune the system prompt and the corpus. If it affects <b>safety or liability</b>, enforce it in guardrails. Domain guardrails are stricter and more specific than general safety filters, and they sit outside the agent's reasoning so the agent cannot talk itself past them.
+</div>
+<table>
+  <tr><th>Lever</th><th>Use it for</th><th>Do not rely on it for</th></tr>
+  <tr><td>System prompt</td><td>Role, priorities, tone, uncertainty behavior, refusals</td><td>Hard safety or compliance rules</td></tr>
+  <tr><td>Knowledge corpus</td><td>Current, traceable, updatable facts</td><td>Behavior rules; fixing a weak prompt</td></tr>
+  <tr><td>Tool selection</td><td>Narrowing capability to the domain; limiting blast radius</td><td>Content policy</td></tr>
+  <tr><td>Guardrails</td><td>Never-do rules, content and format enforcement, compliance</td><td>Persona, nuance, domain judgment</td></tr>
+</table>
+<p>Related standard components: <a href="../guardrails/README.md">guardrails</a> (policy and enforcement points), <a href="../rag/README.md">rag</a> (retrieval design), gateway <span class="pill planned">planned</span> (tool scoping).</p>
+
+<h2>4. The domain system prompt: a four-layer contract</h2>
+<div class="flow">
+<svg viewBox="0 0 960 330" width="100%" role="img" aria-label="Four layers of a domain system prompt" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="11">
+    <rect x="10" y="10" width="140" height="70" rx="8" fill="#1f6feb"/><text x="80" y="40" fill="#fff" font-size="13" font-weight="600" text-anchor="middle">Layer 1</text><text x="80" y="58" fill="#dbe9ff" text-anchor="middle">Role and authority</text>
+    <rect x="160" y="10" width="780" height="70" rx="8" fill="#1c2330" stroke="#30363d"/><text x="176" y="32" fill="#e6edf3">Who the agent is, what it is responsible for, what authority it holds. This defines the subject of every later decision.</text><text x="176" y="52" fill="#9da7b3" font-style="italic">Generic example: "You are the specialist for {domain area}. You {main duty}. You do not {out-of-scope action}."</text>
+    <rect x="10" y="90" width="140" height="70" rx="8" fill="#1f6feb"/><text x="80" y="120" fill="#fff" font-size="13" font-weight="600" text-anchor="middle">Layer 2</text><text x="80" y="138" fill="#dbe9ff" text-anchor="middle">Knowledge context</text>
+    <rect x="160" y="90" width="780" height="70" rx="8" fill="#1c2330" stroke="#30363d"/><text x="176" y="112" fill="#e6edf3">What the agent knows, which sources to consult for what, and how to handle gaps. Declare the retrieval strategy in the prompt.</text><text x="176" y="132" fill="#9da7b3" font-style="italic">Generic example: "For {topic A} use source X; for {topic B} use source Y. If a term is in neither, say so; do not invent it."</text>
+    <rect x="10" y="170" width="140" height="70" rx="8" fill="#1f6feb"/><text x="80" y="200" fill="#fff" font-size="13" font-weight="600" text-anchor="middle">Layer 3</text><text x="80" y="218" fill="#dbe9ff" text-anchor="middle">Behavioral constraints</text>
+    <rect x="160" y="170" width="780" height="70" rx="8" fill="#1c2330" stroke="#30363d"/><text x="176" y="192" fill="#e6edf3">What the agent must always do, must never do, and how it behaves under uncertainty. Complements guardrails; never replaces them.</text><text x="176" y="212" fill="#9da7b3" font-style="italic">Generic example: "Never state a figure you did not retrieve from the tool. Never commit to outcomes owned by another agent."</text>
+    <rect x="10" y="250" width="140" height="70" rx="8" fill="#1f6feb"/><text x="80" y="280" fill="#fff" font-size="13" font-weight="600" text-anchor="middle">Layer 4</text><text x="80" y="298" fill="#dbe9ff" text-anchor="middle">Communication norms</text>
+    <rect x="160" y="250" width="780" height="70" rx="8" fill="#1c2330" stroke="#30363d"/><text x="176" y="272" fill="#e6edf3">Tone, format, length and escalation procedure. Interface-specific: a constrained interface needs much tighter limits than free text.</text><text x="176" y="292" fill="#9da7b3" font-style="italic">Generic example: "Responses: at most N sentences, no tables, end with the next step. Escalate when {condition}."</text>
+  </g>
+</svg>
+<div class="fig">Fig 4. General prompts set guidelines; domain prompts establish identity, knowledge, constraints and communication.</div>
+</div>
+<ul>
+  <li><b>Declare retrieval in the prompt</b> (layer 2): which source for which question, and what to say when neither has the answer.</li>
+  <li><b>Interface-specific norms</b> (layer 4): the same agent used in two interfaces needs a separate prompt layer and guardrail configuration per interface, selected by the active interface.</li>
+  <li><b>Treat the prompt as a versioned, owned artifact</b> (Module 1 and 3): changes are evaluated against a baseline before promotion.</li>
+  <li><b>Prompts are not security.</b> Hard rules go to guardrails and tool scoping.</li>
+</ul>
+
+<h2>5. Knowledge corpus design</h2>
+<div class="flow">
+<svg viewBox="0 0 960 230" width="100%" role="img" aria-label="Relevance freshness coverage" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="11">
+    <rect x="10" y="10" width="305" height="210" rx="10" fill="#1c2330" stroke="#58a6ff"/><text x="162" y="34" fill="#58a6ff" font-size="14" font-weight="600" text-anchor="middle">Relevance</text>
+    <text x="22" y="58" fill="#e6edf3">Content directly useful for the agent's</text><text x="22" y="73" fill="#e6edf3">tasks. Irrelevant content lowers the</text><text x="22" y="88" fill="#e6edf3">signal-to-noise ratio of semantic search.</text>
+    <text x="22" y="120" fill="#3fb950" font-weight="600">How</text><text x="22" y="138" fill="#9da7b3">Audit the corpus on a schedule.</text><text x="22" y="153" fill="#9da7b3">Remove stale categories.</text><text x="22" y="168" fill="#9da7b3">Measure the share of retrieved chunks</text><text x="22" y="183" fill="#9da7b3">actually used in responses.</text>
+    <rect x="327" y="10" width="305" height="210" rx="10" fill="#1c2330" stroke="#ffa657"/><text x="480" y="34" fill="#ffa657" font-size="14" font-weight="600" text-anchor="middle">Freshness</text>
+    <text x="339" y="58" fill="#e6edf3">Updated when domain facts change:</text><text x="339" y="73" fill="#e6edf3">prices, policies, regulations. Staleness</text><text x="339" y="88" fill="#e6edf3">is silent; retrieval does not flag it.</text>
+    <text x="339" y="120" fill="#3fb950" font-weight="600">How</text><text x="339" y="138" fill="#9da7b3">Tag every document with an updated-at</text><text x="339" y="153" fill="#9da7b3">date. Fail ingestion when time-sensitive</text><text x="339" y="168" fill="#9da7b3">documents exceed an age limit. Alert</text><text x="339" y="183" fill="#9da7b3">on staleness in the pipeline.</text>
+    <rect x="644" y="10" width="306" height="210" rx="10" fill="#1c2330" stroke="#d2a8ff"/><text x="797" y="34" fill="#d2a8ff" font-size="14" font-weight="600" text-anchor="middle">Coverage</text>
+    <text x="656" y="58" fill="#e6edf3">Addresses the full range of queries,</text><text x="656" y="73" fill="#e6edf3">including edge cases and the long tail.</text><text x="656" y="88" fill="#e6edf3">Most failures are "no relevant chunk".</text>
+    <text x="656" y="120" fill="#3fb950" font-weight="600">How</text><text x="656" y="138" fill="#9da7b3">Log low-confidence retrievals. Cluster</text><text x="656" y="153" fill="#9da7b3">them into gap themes. Have domain</text><text x="656" y="168" fill="#9da7b3">experts author the missing content.</text>
+  </g>
+</svg>
+<div class="fig">Fig 5. Three corpus criteria. The module text adds a fourth, accuracy.</div>
+</div>
+<ul>
+  <li><b>Accuracy</b> (module text): retrieval cannot tell correct from incorrect content; it returns the most semantically similar. An unmaintained corpus presents stale facts with confidence.</li>
+  <li><b>Why retrieval beats parametric knowledge:</b> facts in model weights cannot be updated without retraining and cannot be traced. Retrieved facts are <b>updatable</b> (change the corpus) and <b>traceable</b> (each claim attributable to a document).</li>
+  <li><b>Embedding model fit:</b> match the model to the corpus language, for example precise technical terminology versus conversational queries.</li>
+</ul>
+<table>
+  <tr><th>Document type</th><th>Chunking strategy</th><th>Why</th></tr>
+  <tr><td>Narrative and policy documents</td><td>Semantic chunking at paragraph or section boundaries</td><td>Keeps complete, self-contained statements, not fragments that can be misread</td></tr>
+  <tr><td>Structured data (catalogs, route or config definitions)</td><td>Record-level: one record is one chunk</td><td>One item's chunk is never contaminated with another item's data</td></tr>
+  <tr><td>Long hierarchical manuals</td><td>Hierarchical chunking with parent-child links</td><td>Retrieval returns the specific fact and the broader context it belongs to</td></tr>
+</table>
+<p>See <a href="../rag/README.md">rag</a> for retrieval patterns (hybrid retrieval, reranking, query transformation) that build on this.</p>
+
+<h2>6. Domain-specific evaluation</h2>
+<div class="flow">
+<svg viewBox="0 0 960 250" width="100%" role="img" aria-label="Domain evaluation loop" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="e6" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <g font-size="11">
+    <rect x="10" y="10" width="290" height="190" rx="10" fill="#1c2330" stroke="#58a6ff"/><text x="155" y="34" fill="#58a6ff" font-size="13" font-weight="600" text-anchor="middle">1. Domain-representative dataset</text>
+    <text x="22" y="60" fill="#e6edf3">Drawn from the real input</text><text x="22" y="75" fill="#e6edf3">distribution (tickets, logs,</text><text x="22" y="90" fill="#e6edf3">recordings, real requests), not</text><text x="22" y="105" fill="#e6edf3">engineers' assumptions.</text><text x="22" y="130" fill="#9da7b3">Include common requests, common</text><text x="22" y="145" fill="#9da7b3">edge cases and common failure</text><text x="22" y="160" fill="#9da7b3">modes. Annotate with domain experts.</text>
+    <rect x="335" y="10" width="290" height="190" rx="10" fill="#1c2330" stroke="#3fb950"/><text x="480" y="34" fill="#3fb950" font-size="13" font-weight="600" text-anchor="middle">2. Automate volume, review edges</text>
+    <text x="347" y="60" fill="#e6edf3">Judge with domain rubrics, schema</text><text x="347" y="75" fill="#e6edf3">validation and automated fact checks,</text><text x="347" y="90" fill="#e6edf3">on every deployment and a sample of</text><text x="347" y="105" fill="#e6edf3">production traffic.</text><text x="347" y="130" fill="#9da7b3">Flag responses below threshold on</text><text x="347" y="145" fill="#9da7b3">objective criteria. Experts review the</text><text x="347" y="160" fill="#9da7b3">flagged ones. Use custom evaluators.</text>
+    <rect x="660" y="10" width="290" height="190" rx="10" fill="#1c2330" stroke="#d2a8ff"/><text x="805" y="34" fill="#d2a8ff" font-size="13" font-weight="600" text-anchor="middle">3. Close the loop</text>
+    <text x="672" y="60" fill="#e6edf3">Every expert annotation is a candidate</text><text x="672" y="75" fill="#e6edf3">test case. Production failures surface</text><text x="672" y="90" fill="#e6edf3">new evaluation dimensions.</text><text x="672" y="115" fill="#9da7b3">The golden set grows along the axes</text><text x="672" y="130" fill="#9da7b3">that matter; the quality gate tightens</text><text x="672" y="145" fill="#9da7b3">without manual spec rewrites.</text>
+  </g>
+  <g stroke="#58a6ff" stroke-width="2"><line x1="300" y1="105" x2="333" y2="105" marker-end="url(#e6)"/><line x1="625" y1="105" x2="658" y2="105" marker-end="url(#e6)"/></g>
+  <path d="M805 200 C805 245 155 245 155 202" fill="none" stroke="#58a6ff" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#e6)"/>
+</svg>
+<div class="fig">Fig 6. The evaluation system improves as the agent is used.</div>
+</div>
+<ul>
+  <li><b>Evaluate domain fit, not only correctness:</b> is the output appropriate for the domain and its users, not just technically right.</li>
+  <li><b>Custom evaluators</b> encode domain criteria the built-in ones do not capture (for example adherence to tone rules, correct classification of the request, completeness against a domain checklist). Amazon Bedrock AgentCore Evaluations supports custom evaluators.</li>
+  <li><b>Build on Module 3</b>: golden, regression and adversarial datasets, a different model as judge, calibrated rubrics. Module 5 adds that the dataset must be domain-representative and expert-annotated.</li>
+  <li><b>Pitfall:</b> 92% on a hand-picked set versus about 75% on the representative distribution (Section 2).</li>
+</ul>
+
+<h2>7. Domain agents as composable components</h2>
+<div class="flow">
+<svg viewBox="0 0 960 290" width="100%" role="img" aria-label="Domain agent interface contract with orchestrator" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="e7" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker><marker id="e7r" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#f85149"/></marker></defs>
+  <g font-size="11">
+    <rect x="20" y="100" width="180" height="70" rx="10" fill="#1f6feb"/><text x="110" y="130" fill="#fff" font-size="13" font-weight="600" text-anchor="middle">Orchestrator</text><text x="110" y="150" fill="#dbe9ff" text-anchor="middle">composes the workflow</text>
+    <rect x="360" y="20" width="250" height="230" rx="12" fill="#1c2330" stroke="#ffa657" stroke-width="2"/><text x="485" y="44" fill="#ffa657" font-size="13" font-weight="600" text-anchor="middle">Domain agent (versioned)</text>
+    <text x="376" y="72" fill="#e6edf3" font-weight="600">Agent card</text><text x="376" y="88" fill="#9da7b3" font-size="10">capabilities and task schema</text>
+    <text x="376" y="116" fill="#e6edf3" font-weight="600">Task schema</text><text x="376" y="132" fill="#9da7b3" font-size="10">required and optional fields,</text><text x="376" y="146" fill="#9da7b3" font-size="10">valid values, field interactions</text>
+    <text x="376" y="174" fill="#e6edf3" font-weight="600">Output schema</text><text x="376" y="190" fill="#9da7b3" font-size="10">machine-consumable, validated</text>
+    <text x="376" y="218" fill="#e6edf3" font-weight="600">Scope boundary</text><text x="376" y="234" fill="#9da7b3" font-size="10">informative structured errors</text>
+    <line x1="200" y1="125" x2="358" y2="125" stroke="#58a6ff" stroke-width="2" marker-end="url(#e7)"/><text x="279" y="116" fill="#9da7b3" font-size="10" text-anchor="middle">task (schema)</text>
+    <line x1="358" y1="150" x2="200" y2="150" stroke="#58a6ff" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#e7)"/><text x="279" y="167" fill="#9da7b3" font-size="10" text-anchor="middle">result (schema)</text>
+    <line x1="610" y1="200" x2="760" y2="200" stroke="#f85149" stroke-width="2" marker-end="url(#e7r)"/>
+    <rect x="762" y="160" width="190" height="90" rx="8" fill="#161b22" stroke="#f85149"/><text x="857" y="184" fill="#f85149" font-weight="600" text-anchor="middle">Out of scope</text><text x="857" y="202" fill="#9da7b3" font-size="10" text-anchor="middle">structured error: why it is out</text><text x="857" y="216" fill="#9da7b3" font-size="10" text-anchor="middle">of scope and which agent or</text><text x="857" y="230" fill="#9da7b3" font-size="10" text-anchor="middle">resource may fit</text>
+  </g>
+</svg>
+<div class="fig">Fig 7. A domain agent needs a contract an orchestrator can consume programmatically.</div>
+</div>
+<table>
+  <tr><th>Requirement</th><th>Why</th></tr>
+  <tr><td>Explicit task schema in the agent card</td><td>An orchestrator cannot compose an agent with an underspecified or inconsistent input format</td></tr>
+  <tr><td>Explicit output schema</td><td>The orchestrator extracts fields, validates, and passes parts downstream; prose-only output is fragile</td></tr>
+  <tr><td>Scope boundaries with informative errors</td><td>A structured "out of scope, try X" lets the orchestrator re-route instead of guessing</td></tr>
+  <tr><td>Independent versioning</td><td>Update a corpus, prompt or model for one domain agent without touching the others</td></tr>
+  <tr><td>Treat each agent version as an explicit dependency</td><td>Run full evaluation on a new version before routing production traffic; use staged rollout with automatic rollback if quality metrics degrade (managed version management in AgentCore; confirm current capability)</td></tr>
+  <tr><td>Shared state</td><td>Agents read and write structured task records keyed by session so the workflow stays coherent</td></tr>
+  <tr><td>Evaluate the whole journey</td><td>Each agent has its own dataset, and full end-to-end journeys measure goal success at system level. That composite run is the primary gate before promotion (Module 4: error compounds across agents)</td></tr>
+</table>
+
+<h2>8. Well-Architected lens on this module</h2>
+<table>
+  <tr><th>Pillar</th><th>Implication from this module</th></tr>
+  <tr><td>Security</td><td>Never-do rules in guardrails, not prompts; scope tools per domain to cut blast radius; treat the prompt as overridable; PII and compliance rules enforced at the guardrail layer.</td></tr>
+  <tr><td>Reliability</td><td>Set a measured reliability threshold per risk class; explicit edge-case handling; structured out-of-scope errors; evaluate before routing traffic to a new version; rollback on regression.</td></tr>
+  <tr><td>Operational Excellence</td><td>Versioned prompts, corpora and datasets with owners; corpus audits and staleness alerts; coverage-gap analysis from low-confidence retrievals; annotation-to-test-case loop.</td></tr>
+  <tr><td>Performance Efficiency</td><td>Record-level and hierarchical chunking for retrieval quality; interface-specific length and format norms; tools matched to the task instead of generic search.</td></tr>
+  <tr><td>Cost Optimization</td><td>A tighter threshold costs more (larger corpus, larger evaluation set); size effort to the risk class; automate the high-volume evaluation layer and reserve experts for edges; remove irrelevant corpus content.</td></tr>
+  <tr><td>Sustainability</td><td>Not addressed by this module.</td></tr>
+</table>
+
+<h2>9. Design checklist (distilled)</h2>
+<ul class="checks">
+  <li>Risk class and reliability threshold chosen before building, and recorded.</li>
+  <li>All four levers designed on purpose; the quality-versus-safety split follows the rule of thumb.</li>
+  <li>Domain prompt written in four layers, versioned, with a named owner; retrieval strategy declared in layer 2.</li>
+  <li>Separate prompt and guardrail configuration per interface type where interfaces differ.</li>
+  <li>Never-do rules enforced in guardrails and tool scoping, not only in the prompt.</li>
+  <li>Tool set scoped to the domain; read tools separated from action tools.</li>
+  <li>Corpus audited for relevance, accuracy, freshness and coverage on a schedule; every document dated; staleness fails ingestion or alerts.</li>
+  <li>Chunking chosen by document type (semantic, record-level, hierarchical).</li>
+  <li>Low-confidence retrievals logged and clustered into coverage gaps with an owner.</li>
+  <li>Golden dataset drawn from real inputs, expert-annotated, including edge cases and failure modes; measured against the threshold.</li>
+  <li>Automated evaluators run on every deployment and a production sample; flagged outputs go to experts; annotations become test cases.</li>
+  <li>Task schema, output schema, structured out-of-scope errors and an agent card published for each domain agent; versioned independently with full-journey evaluation before promotion.</li>
+</ul>
+
+<h2>10. Sources</h2>
+<ul>
+  <li>AWS Marketplace, AI agent learning series, Module 5: <i>Domain-specific agent applications</i>. <code>https://aws.amazon.com/marketplace/build-learn/ai-agent-learning-series/domain-specific-agent-applications</code></li>
+  <li>Figures 1 to 7 are redrawn or derived from the module diagrams; wording is paraphrased. Intentionally omitted: the module's illustrative domain sections and its running platform example, because they describe specific use cases rather than generic guidance. Threshold percentages and the 92% versus 75% example are the module's illustrations, not universal values. Service capabilities named here should be confirmed against current AWS documentation.</li>
+</ul>
+
+<div class="nav">
+  <span><a href="module-04-multi-agent-architectures.html">← Module 4</a> · <a href="README.md">Modules index</a></span>
+  <span>Next: Module 6, Agent orchestration</span>
+</div>
+
+<footer class="doc">
+  AI-PLATFORM · Module notes · Module 5 of 14. Generic guidance; no use-case-specific content.
+</footer>
+
+</div>
+</body>
+</html>

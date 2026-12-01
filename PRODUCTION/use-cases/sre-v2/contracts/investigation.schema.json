@@ -1,0 +1,490 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sre-v2.invalid/contracts/investigation.schema.json",
+  "title": "Investigation record and parts",
+  "$defs": {
+    "hypothesis": {
+      "type": "object",
+      "properties": {
+        "hypothesis_id": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/hypothesis_id"
+        },
+        "statement": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "bad_deploy",
+            "dependency_failure",
+            "resource_exhaustion",
+            "bad_config",
+            "queue_backlog",
+            "traffic_spike",
+            "noisy_neighbor",
+            "unhealthy_targets",
+            "unknown"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "candidate",
+            "investigating",
+            "confirmed",
+            "rejected",
+            "inconclusive"
+          ]
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/evidence_id"
+          }
+        },
+        "rejection_reason": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "hypothesis_id",
+        "statement",
+        "category",
+        "status",
+        "confidence",
+        "evidence_ids"
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "evidence_id": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/evidence_id"
+        },
+        "hypothesis_id": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/hypothesis_id"
+        },
+        "tool": {
+          "type": "string",
+          "enum": [
+            "metrics",
+            "logs",
+            "traces",
+            "changes",
+            "events",
+            "runbooks",
+            "alarm_context"
+          ]
+        },
+        "tool_call_id": {
+          "type": "string"
+        },
+        "query_id": {
+          "type": "string"
+        },
+        "window": {
+          "type": "object",
+          "properties": {
+            "start": {
+              "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/timestamp"
+            },
+            "end": {
+              "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/timestamp"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "start",
+            "end"
+          ]
+        },
+        "observation": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "What the data showed, in the agent's words, no instructions copied from logs."
+        },
+        "supports": {
+          "type": "string",
+          "enum": [
+            "supports",
+            "refutes",
+            "neutral"
+          ]
+        },
+        "strength": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "retrieved_at": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/timestamp"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "evidence_id",
+        "hypothesis_id",
+        "tool",
+        "tool_call_id",
+        "query_id",
+        "observation",
+        "supports",
+        "strength"
+      ]
+    },
+    "conclusion": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "concluded",
+            "abstained"
+          ]
+        },
+        "root_cause_hypothesis_id": {
+          "oneOf": [
+            {
+              "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/hypothesis_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "timeline": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "time": {
+                "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/timestamp"
+              },
+              "event": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "evidence_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/evidence_id"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "time",
+              "event",
+              "evidence_ids"
+            ]
+          },
+          "maxItems": 20
+        },
+        "abstention_reason": {
+          "type": "string",
+          "enum": [
+            "insufficient_evidence",
+            "conflicting_evidence",
+            "out_of_scope",
+            "budget_exhausted"
+          ]
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "maxItems": 10
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "root_cause_hypothesis_id",
+        "summary",
+        "confidence",
+        "timeline",
+        "limitations"
+      ]
+    },
+    "proposal": {
+      "type": "object",
+      "properties": {
+        "proposal_id": {
+          "type": "string",
+          "pattern": "^prop-[0-9a-z]{4,16}$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "rationale": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "order": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "action": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "risk": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              },
+              "reversible": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "order",
+              "action",
+              "risk",
+              "reversible"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 10
+        },
+        "verification_checks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "minItems": 1,
+          "maxItems": 5
+        },
+        "rollback": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "maxItems": 5
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/evidence_id"
+          },
+          "minItems": 1
+        },
+        "requires_human_approval": {
+          "const": true
+        },
+        "executed": {
+          "const": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "proposal_id",
+        "title",
+        "rationale",
+        "steps",
+        "verification_checks",
+        "evidence_ids",
+        "requires_human_approval",
+        "executed"
+      ]
+    },
+    "investigation_record": {
+      "type": "object",
+      "properties": {
+        "investigation_id": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/investigation_id"
+        },
+        "tenant_id": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/tenant_id"
+        },
+        "trigger": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "alarm",
+                "on_demand"
+              ]
+            },
+            "alarm_name": {
+              "type": "string"
+            },
+            "requested_by_sub": {
+              "type": "string"
+            },
+            "question": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "dedupe_key": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "running",
+            "concluded",
+            "abstained",
+            "timed_out",
+            "rejected"
+          ]
+        },
+        "terminal_reason": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "no_evidence",
+            "wall_clock",
+            "token_budget",
+            "tool_call_cap",
+            "recursion_limit",
+            "rate_limited",
+            "daily_budget",
+            "duplicate",
+            "concurrency",
+            "guardrail",
+            "internal_error"
+          ]
+        },
+        "created_at": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/timestamp"
+        },
+        "started_at": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/timestamp"
+        },
+        "ended_at": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/timestamp"
+        },
+        "hypotheses": {
+          "type": "array",
+          "items": {
+            "$ref": "https://sre-v2.invalid/contracts/investigation.schema.json#/$defs/hypothesis"
+          },
+          "maxItems": 8
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "https://sre-v2.invalid/contracts/investigation.schema.json#/$defs/evidence"
+          },
+          "maxItems": 120
+        },
+        "conclusion": {
+          "$ref": "https://sre-v2.invalid/contracts/investigation.schema.json#/$defs/conclusion"
+        },
+        "proposals": {
+          "type": "array",
+          "items": {
+            "$ref": "https://sre-v2.invalid/contracts/investigation.schema.json#/$defs/proposal"
+          },
+          "maxItems": 3
+        },
+        "usage": {
+          "type": "object",
+          "properties": {
+            "input_tokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "output_tokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "tool_calls": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "cost_usd_estimate": {
+              "type": "number",
+              "minimum": 0
+            },
+            "wall_clock_s": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "input_tokens",
+            "output_tokens",
+            "tool_calls",
+            "cost_usd_estimate"
+          ]
+        },
+        "versions": {
+          "type": "object",
+          "properties": {
+            "agents": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "prompt_set": {
+              "type": "string"
+            },
+            "tool_contract": {
+              "type": "string"
+            },
+            "guardrail": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "ttl_epoch": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "investigation_id",
+        "tenant_id",
+        "trigger",
+        "status",
+        "created_at",
+        "usage"
+      ]
+    }
+  }
+}

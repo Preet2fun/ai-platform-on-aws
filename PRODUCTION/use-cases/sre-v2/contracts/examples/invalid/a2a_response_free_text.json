@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "message_id": "9f1c2a3b-0002-4000-8000-000000000002",
+  "in_reply_to": "9f1c2a3b-0001-4000-8000-000000000001",
+  "status": "ok",
+  "result": "free text answer",
+  "confidence": 0.82,
+  "usage": {
+    "input_tokens": 8200,
+    "output_tokens": 410,
+    "tool_calls": 4,
+    "latency_ms": 31000
+  }
+}

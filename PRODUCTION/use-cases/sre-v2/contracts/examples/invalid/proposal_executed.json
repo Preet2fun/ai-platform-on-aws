@@ -1,0 +1,25 @@
+{
+  "proposal_id": "prop-a1b2",
+  "title": "Roll storefront back to the previous task definition revision",
+  "rationale": "Latency regression started within a minute of revision 12 and no other change or dependency anomaly was found.",
+  "steps": [
+    {
+      "order": 1,
+      "action": "Update the storefront service to task definition revision 11",
+      "risk": "low",
+      "reversible": true
+    }
+  ],
+  "verification_checks": [
+    "storefront p99 returns below 300 ms within 10 minutes"
+  ],
+  "rollback": [
+    "Update the service back to revision 12"
+  ],
+  "evidence_ids": [
+    "E1",
+    "E2"
+  ],
+  "requires_human_approval": true,
+  "executed": true
+}

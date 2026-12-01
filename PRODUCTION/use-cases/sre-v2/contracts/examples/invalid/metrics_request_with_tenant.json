@@ -1,0 +1,13 @@
+{
+  "service": "storefront",
+  "metric": "latency_p99_ms",
+  "statistic": "p99",
+  "period_seconds": 60,
+  "window": {
+    "lookback_minutes": 30
+  },
+  "page": {
+    "limit": 50
+  },
+  "tenant_id": "tenant-b"
+}

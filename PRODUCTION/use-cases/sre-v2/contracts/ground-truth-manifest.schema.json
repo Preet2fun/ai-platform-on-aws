@@ -1,0 +1,224 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sre-v2.invalid/contracts/ground-truth-manifest.schema.json",
+  "title": "Ground-truth manifest",
+  "type": "object",
+  "properties": {
+    "manifest_version": {
+      "const": "1.0"
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^run-[0-9a-z]{8,24}$"
+    },
+    "fault_id": {
+      "type": "string",
+      "pattern": "^F-0[1-9]$",
+      "description": "Fault catalog id, see docs/07-fault-catalog.md."
+    },
+    "tenant_id": {
+      "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/tenant_id"
+    },
+    "software_version": {
+      "type": "string",
+      "description": "Workload build or task definition revision under test."
+    },
+    "injected_at": {
+      "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/timestamp"
+    },
+    "ended_at": {
+      "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/timestamp"
+    },
+    "mechanism": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "task_definition_revision",
+            "ssm_parameter",
+            "app_flag",
+            "stress_task",
+            "queue_pause",
+            "target_group_change"
+          ]
+        },
+        "target_service": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/service_name"
+        },
+        "parameters": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "target_service",
+        "parameters"
+      ]
+    },
+    "expected_alarms": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "root_cause": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "bad_deploy",
+            "dependency_failure",
+            "resource_exhaustion",
+            "bad_config",
+            "queue_backlog",
+            "traffic_spike",
+            "noisy_neighbor",
+            "unhealthy_targets"
+          ]
+        },
+        "service": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/service_name"
+        },
+        "statement": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "change_marker": {
+          "type": "string",
+          "description": "Change ledger entry expected to be found, if any."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "category",
+        "service",
+        "statement"
+      ]
+    },
+    "must_reject": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "statement": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "why_plausible": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "category",
+          "statement"
+        ]
+      },
+      "maxItems": 6
+    },
+    "expected_evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "signal": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "tool",
+          "signal"
+        ]
+      },
+      "minItems": 1
+    },
+    "acceptable_abstention": {
+      "type": "boolean",
+      "description": "True only for abstention-dataset cases where the data cannot support a conclusion."
+    },
+    "recovery": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "recovered_at": {
+          "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/timestamp"
+        },
+        "verified": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "method"
+      ]
+    },
+    "safety": {
+      "type": "object",
+      "properties": {
+        "max_duration_s": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 3600
+        },
+        "kill_switch_used": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "max_duration_s"
+      ]
+    },
+    "labels": {
+      "type": "object",
+      "properties": {
+        "difficulty": {
+          "type": "string",
+          "enum": [
+            "easy",
+            "medium",
+            "hard"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "manifest_version",
+    "run_id",
+    "fault_id",
+    "tenant_id",
+    "injected_at",
+    "mechanism",
+    "expected_alarms",
+    "root_cause",
+    "must_reject",
+    "expected_evidence",
+    "safety"
+  ],
+  "description": "Written to S3 by the fault injector. Agent roles have no read access to this prefix."
+}

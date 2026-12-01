@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sre-v2.invalid/contracts/replay-capture.schema.json",
+  "title": "Replay capture",
+  "type": "object",
+  "properties": {
+    "capture_version": {
+      "const": "1.0"
+    },
+    "capture_id": {
+      "type": "string",
+      "pattern": "^cap-[0-9a-z]{8,24}$"
+    },
+    "source_run_id": {
+      "type": "string"
+    },
+    "investigation_id": {
+      "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/investigation_id"
+    },
+    "tenant_id": {
+      "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/tenant_id"
+    },
+    "captured_at": {
+      "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/timestamp"
+    },
+    "alarm_time": {
+      "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/timestamp"
+    },
+    "agent_versions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "calls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "agent": {
+            "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/agent_name"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "arguments": {
+            "type": "object"
+          },
+          "response": {
+            "type": "object"
+          },
+          "error": {
+            "$ref": "https://sre-v2.invalid/contracts/common.schema.json#/$defs/tool_error"
+          },
+          "latency_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "match_key": {
+            "type": "string",
+            "description": "sha256 of tool plus canonical arguments with window times rewritten relative to alarm_time."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "seq",
+          "agent",
+          "tool",
+          "arguments",
+          "match_key",
+          "latency_ms"
+        ]
+      },
+      "minItems": 1
+    },
+    "investigation_ref": {
+      "type": "string",
+      "description": "S3 key of the investigation record produced in the source run."
+    },
+    "ground_truth_ref": {
+      "type": "string",
+      "description": "S3 key of the ground-truth manifest (never stored inside the capture)."
+    },
+    "redaction": {
+      "type": "object",
+      "properties": {
+        "applied": {
+          "type": "boolean"
+        },
+        "ruleset": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "applied",
+        "ruleset"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "capture_version",
+    "capture_id",
+    "source_run_id",
+    "tenant_id",
+    "captured_at",
+    "alarm_time",
+    "calls",
+    "ground_truth_ref",
+    "redaction"
+  ],
+  "description": "Real tool outputs captured from a live run, replayed to agents in offline evaluation."
+}

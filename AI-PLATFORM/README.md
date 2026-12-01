@@ -28,6 +28,7 @@ AI-PLATFORM/
 ├── principles/                # component-agnostic design principles
 ├── reference-architecture/    # the generic target architecture (component composition)
 ├── standards/                 # conventions: naming, tagging, IaC, versioning
+├── modules/                   # notes from the AWS AI agent learning series (HTML, one per module)
 ├── _component-template/        # the template every component folder follows
 └── <component>/               # one folder per AgentCore component (see below)
     ├── README.md              # component described once, then the 6-pillar analysis

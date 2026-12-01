@@ -1,0 +1,26 @@
+{
+  "source": "ecs_events",
+  "query_id": "q-evt-0001",
+  "window_resolved": {
+    "start": "2026-11-20T10:00:00Z",
+    "end": "2026-11-20T10:30:00Z"
+  },
+  "events": [
+    {
+      "time": "2026-11-20T10:14:00Z",
+      "event_type": "ecs_task_state_change",
+      "service": "orders-worker",
+      "message": "Task stopped",
+      "detail": {
+        "stop_code": "EssentialContainerExited",
+        "exit_code": 137,
+        "reason": "OutOfMemoryError: Container killed due to memory usage"
+      }
+    }
+  ],
+  "page": {
+    "returned": 1,
+    "truncated": false,
+    "next_cursor": null
+  }
+}

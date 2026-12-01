@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Security Review — Layer 8: Observability as a Security Control</title>
+<link rel="stylesheet" href="assets/review.css" />
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc">
+  <div class="crumbs">SRE Agentic Platform · Security Review · AWS Bedrock AgentCore</div>
+  <h1>Layer 8 — Observability as a Security Control</h1>
+  <div class="sub">Traces and logs as an audit trail — and the honest tradeoff of putting LLM prompts and tool I/O on spans.</div>
+  <div class="meta">
+    <span><b>Account:</b> 001961766007</span>
+    <span><b>Region:</b> us-east-1</span>
+    <span><b>Tracing:</b> ADOT → CloudWatch Transaction Search</span>
+    <span><b>Content on spans:</b> ON (eval requirement)</span>
+    <span><b>Status:</b> <span class="pill warn">Strong audit · data-exposure tradeoff</span></span>
+  </div>
+</header>
+
+<h2>1. What this layer is</h2>
+<p>
+Observability is usually framed as an <i>operations</i> capability, but it is also a <b>security
+control</b> — it is how you detect, investigate, and prove what happened. In this platform it plays
+both sides of a sword:
+</p>
+<ul>
+  <li><b>As a defense</b> — full distributed tracing gives an <b>audit trail</b>: every investigation,
+    every A2A hop, every tool call, every spoof rejection (we saw the Layer-2 403 in a span) is
+    recorded with a trace id, actor, and timestamp. This is exactly what you need to detect anomalies
+    and do incident forensics on the platform itself.</li>
+  <li><b>As an exposure</b> — to drive high-quality evals (Phase P7), we deliberately put <b>LLM
+    prompts, model outputs, and tool inputs/outputs on the spans</b>
+    (<code>AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT=true</code>). That same richness means potentially
+    sensitive content now lives in CloudWatch logs. This layer names that tradeoff explicitly and
+    scopes its risk.</li>
+</ul>
+
+<div class="callout term">
+  <span class="label">Terminology</span>
+  <ul>
+    <li><b>Span / trace:</b> a <b>span</b> is one timed operation (an LLM call, a tool call, an A2A
+      hop); a <b>trace</b> is the whole tree of spans for one request. Our traces span multiple
+      runtimes (one trace id across supervisor→investigator→specialists).</li>
+    <li><b>ADOT (AWS Distro for OpenTelemetry):</b> the instrumentation that emits spans from the
+      agent containers to CloudWatch.</li>
+    <li><b>CloudWatch Transaction Search / GenAI Observability:</b> where the spans are indexed and
+      viewable as searchable traces.</li>
+    <li><b><code>AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT=true</code>:</b> despite the name, in this
+      configuration it means "<b>keep</b> model payloads and tool request/response data on the spans"
+      (i.e. do not strip content). It is the switch that turns on the content exposure.</li>
+    <li><b>Log retention:</b> how long CloudWatch keeps a log group's data before auto-deleting. A
+      security control (bounded exposure window) and a compliance control.</li>
+    <li><b>CMK (customer-managed KMS key):</b> an encryption key you control, as opposed to the
+      default AWS-managed key — gives you key policy, rotation, and an independent deny point.</li>
+  </ul>
+</div>
+
+<h2>2. The audit-trail value (defense side)</h2>
+<p>Because tracing is enabled on every runtime (<code>AGENT_OBSERVABILITY_ENABLED=true</code>) and
+spans carry our custom security attributes, the observability layer answers forensic questions:</p>
+<table>
+  <tr><th>Security question</th><th>Answered by</th></tr>
+  <tr><td>"Did a cross-tenant / spoof attempt happen?"</td><td>The Layer-2 WARNING span <code>rejecting tenant spoof attempt</code> + a <code>POST /invocations</code> span with <code>http.response.status_code=403</code> (we captured this live).</td></tr>
+  <tr><td>"Which tenant/session did this action belong to?"</td><td>Every span carries <code>sre.tenant_id</code>, <code>sre.session_id</code>, <code>sre.scenario_id</code>.</td></tr>
+  <tr><td>"Who called whom?" (agent graph)</td><td><code>Bedrock AgentCore.InvokeAgentRuntime</code> spans trace the A2A hops; one trace id links the whole chain.</td></tr>
+  <tr><td>"Was a secret read?" / "who changed a resource?"</td><td><b>CloudTrail</b> records <code>GetSecretValue</code>, <code>InvokeAgentRuntime</code>, IAM and resource changes (management events trail present in the account).</td></tr>
+  <tr><td>"What did the model actually decide, and why?"</td><td>The <code>investigation</code> root span carries <code>sre.conclusion.confidence</code>, <code>confirmed_hypothesis_id</code>, <code>root_cause</code>, hypothesis tallies.</td></tr>
+</table>
+<div class="callout good">
+  <span class="label">This is doubly important here</span>
+  The platform's job is SRE/incident response, so its <i>own</i> observability must be exemplary — a
+  black-box auto-responder is unauditable. The end-to-end trace means an operator can reconstruct
+  exactly what the agents saw and did for any incident, and a security reviewer can detect misuse.
+</div>
+
+<h2>3. The content-on-spans exposure (the tradeoff)</h2>
+<p>With <code>AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT=true</code> (verified live on the runtimes),
+spans include content-bearing attributes such as:</p>
+<pre><code>gen_ai.prompt.*.content       // the system + user prompts sent to Claude
+gen_ai.completion.*.content   // the model's responses
+sre.tool.input / sre.tool.output   // tool request args and returned evidence
+sre.conclusion.root_cause     // the full RCA text</code></pre>
+<p>For <b>evals</b> this is essential — you cannot do root-cause error analysis on reasoning you
+cannot see. But it means the <b>contents of prompts and tool data are now stored in CloudWatch Logs</b>,
+which changes the sensitivity of those log groups.</p>
+
+<div class="callout warn">
+  <span class="label">Why this is acceptable TODAY, and what makes it safe</span>
+  Two reasons this is currently low-risk: <b>(1)</b> the platform runs on <b>synthetic data</b> — no
+  real customer telemetry or PII is in the prompts/tool-IO. <b>(2)</b> By Layer 5's guarantee, <b>no
+  secret is ever in a prompt or tool argument</b>, so content-on-spans cannot expose a credential.
+  The risk becomes real the moment this platform processes <b>real tenant data</b> — then prompts and
+  tool outputs may contain sensitive operational detail or PII, and the log groups holding them must
+  be treated as sensitive data stores. That transition is the trigger for the findings below.
+</div>
+
+<h2>4. The protections on the telemetry stores (verified live)</h2>
+<table>
+  <tr><th>Log group</th><th>Retention</th><th>Encryption</th></tr>
+  <tr><td>supervisor runtime</td><td><span class="pill good">30 days</span></td><td>AWS-managed (no CMK)</td></tr>
+  <tr><td>investigator runtime</td><td><span class="pill good">30 days</span></td><td>AWS-managed (no CMK)</td></tr>
+  <tr><td>telemetry runtime</td><td><span class="pill good">30 days</span></td><td>AWS-managed (no CMK)</td></tr>
+  <tr><td>change runtime</td><td><span class="pill good">30 days</span></td><td>AWS-managed (no CMK)</td></tr>
+  <tr><td>remediation runtime</td><td><span class="pill good">30 days</span></td><td>AWS-managed (no CMK)</td></tr>
+  <tr><td>tools runtime (legacy)</td><td><span class="pill bad">null (unbounded)</span></td><td>AWS-managed (no CMK)</td></tr>
+</table>
+<ul>
+  <li><b>Retention</b> is bounded (30 days) on the 5 active agents — this closed the "unbounded
+    retention" gap from the build phase. The <b>legacy tools runtime</b> log group was missed and is
+    still unbounded (F8-A).</li>
+  <li><b>Encryption</b> is AWS-managed on all — adequate default, but since these groups now hold
+    prompt/tool content, a <b>CMK</b> would add key-level access control + an independent audit/deny
+    point (F8-B).</li>
+  <li><b>Access</b> to read these logs is governed by IAM (CloudWatch Logs read permissions); only
+    the eval harness and operators with console access read them today.</li>
+</ul>
+
+<h2>5. Flow — how a security-relevant event becomes an auditable record</h2>
+<div class="flow">
+<svg viewBox="0 0 960 230" width="100%" role="img" aria-label="Observability as audit trail flow" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="o8" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <rect x="20" y="90" width="170" height="60" rx="8" fill="#1c2330" stroke="#30363d"/>
+  <text x="34" y="114" fill="#e6edf3" font-size="12">Agent event</text>
+  <text x="34" y="132" fill="#9da7b3" font-size="10">LLM call / A2A / spoof 403</text>
+  <rect x="250" y="90" width="170" height="60" rx="8" fill="#1c2330" stroke="#30363d"/>
+  <text x="264" y="114" fill="#e6edf3" font-size="12">ADOT span</text>
+  <text x="264" y="132" fill="#9da7b3" font-size="10">+ tenant/session/trace id</text>
+  <rect x="480" y="60" width="200" height="50" rx="8" fill="#1c2330" stroke="#30363d"/>
+  <text x="494" y="83" fill="#e6edf3" font-size="12">CloudWatch Transaction</text>
+  <text x="494" y="100" fill="#9da7b3" font-size="10">Search / GenAI Observability</text>
+  <rect x="480" y="130" width="200" height="50" rx="8" fill="#1c2330" stroke="#30363d"/>
+  <text x="494" y="153" fill="#e6edf3" font-size="12">CloudWatch Logs (spans)</text>
+  <text x="494" y="170" fill="#9da7b3" font-size="10">30-day retention · content here</text>
+  <rect x="740" y="90" width="190" height="60" rx="8" fill="#1c2330" stroke="#30363d"/>
+  <text x="754" y="114" fill="#e6edf3" font-size="12">Operator / eval / reviewer</text>
+  <text x="754" y="132" fill="#9da7b3" font-size="10">forensics · quality · audit</text>
+  <line x1="190" y1="120" x2="248" y2="120" stroke="#58a6ff" stroke-width="2" marker-end="url(#o8)"/>
+  <line x1="420" y1="110" x2="478" y2="90" stroke="#58a6ff" stroke-width="2" marker-end="url(#o8)"/>
+  <line x1="420" y1="130" x2="478" y2="150" stroke="#58a6ff" stroke-width="2" marker-end="url(#o8)"/>
+  <line x1="680" y1="120" x2="738" y2="120" stroke="#58a6ff" stroke-width="2" marker-end="url(#o8)"/>
+  <rect x="250" y="175" width="430" height="30" rx="6" fill="#161b22" stroke="#30363d"/>
+  <text x="264" y="194" fill="#9da7b3" font-size="10">CloudTrail separately records GetSecretValue / InvokeAgentRuntime / IAM changes (management audit)</text>
+</svg>
+</div>
+
+<div class="console">
+  <span class="label">Validate in the AWS Console</span>
+  <ol>
+    <li><b>CloudWatch</b> → <b>Transaction Search</b> (or <b>GenAI Observability</b>): open any recent
+      investigation trace; expand an <code>llm.*</code> span → you will see <code>gen_ai.prompt.*</code>
+      content (the exposure) and the custom <code>sre.*</code> attributes (the audit value).</li>
+    <li><b>CloudWatch</b> → Log groups → the six runtime groups: check the <b>Retention</b> column —
+      5 show 30 days, the legacy <code>...tools-...</code> shows <b>Never expire</b> (F8-A). Check
+      <b>KMS key</b> = none (F8-B).</li>
+    <li><b>CloudWatch Logs Insights</b> on the supervisor group → query <code>filter @message like /spoof/</code>:
+      the Layer-2 rejection is auditable.</li>
+    <li><b>CloudTrail</b> → Event history → filter <code>GetSecretValue</code> / <code>InvokeAgentRuntime</code>:
+      confirm management/data events are recorded.</li>
+  </ol>
+</div>
+
+<div class="console">
+  <span class="label">Re-confirm via CLI</span>
+<pre><code>export AWS_PROFILE=agentcore AWS_REGION=us-east-1 AWS_PAGER=""
+# retention + encryption across the runtime log groups:
+aws logs describe-log-groups \
+  --log-group-name-prefix "/aws/bedrock-agentcore/runtimes/sre_agentic_dev" \
+  --query "logGroups[].{name:logGroupName,retentionDays:retentionInDays,kms:kmsKeyId}"
+# the content switch:
+aws bedrock-agentcore-control get-agent-runtime \
+  --agent-runtime-id sre_agentic_dev_investigator-31IK8f71Bt \
+  --query "environmentVariables.AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT"</code></pre>
+</div>
+
+<h2>6. Security assessment</h2>
+<h3>Strengths</h3>
+<ul>
+  <li><b>Exemplary audit trail</b> — end-to-end traces with tenant/session/trace ids; spoof attempts, A2A hops, and model conclusions are all recorded and queryable.</li>
+  <li><b>Bounded retention on active agents</b> — 30 days limits the exposure window (closed the unbounded-retention build gap for the 5 live runtimes).</li>
+  <li><b>CloudTrail present</b> — secret reads, runtime invocations, and control-plane changes are independently audited.</li>
+  <li><b>No secret leakage via content</b> — because Layer 5 guarantees secrets never enter prompts/args, content-on-spans cannot expose a credential.</li>
+</ul>
+
+<h3>Findings</h3>
+<div class="finding"><span class="id pill bad">F8-A · Medium</span>
+  <b>Unbounded retention on the legacy tools runtime log group.</b> It shows
+  <code>retentionInDays = null</code> (never expire) while the 5 active agents are 30 days.
+  <b>Remediation:</b> set retention on it (or decommission the legacy tools runtime entirely — it was
+  superseded by the Gateway in Layer 4 and is no longer in the request path).</div>
+<div class="finding"><span class="id pill warn">F8-B · Medium · <i>to improve</i></span>
+  <b>Span/log groups holding prompt + tool content are AWS-managed-encrypted, not CMK.</b> Since
+  these groups now contain model payloads and tool I/O, encrypt them with a <b>customer-managed KMS
+  key</b> scoped to operators/eval, giving key-level access control and an independent revocation
+  point. Pairs with F5-B (CMK for secrets).</div>
+<div class="finding"><span class="id pill warn">F8-C · Medium · <i>decision for real data</i></span>
+  <b>Content-on-spans must be revisited before real tenant data.</b> Keeping prompts/tool-IO on spans
+  is correct for synthetic-data eval work, but with real data it becomes a PII/sensitive-data store.
+  <b>Remediation options for P5+:</b> (a) scope content capture to non-prod/eval only; (b) add
+  redaction/PII-scrubbing before spans are exported; (c) restrict read access to the span log groups
+  via IAM + CMK; (d) shorten retention for content-bearing groups. Cross-ref the Layer 5 logs caveat.</div>
+<div class="finding"><span class="id pill info">F8-D · Observation</span>
+  <b>No alerting on security events yet.</b> The 403 spoof rejection is <i>recorded</i> but nothing
+  <i>alerts</i> on it. <b>Remediation:</b> a CloudWatch metric filter on the spoof/403 pattern → SNS,
+  so tenant-spoof attempts page someone. (The observability stack already has an SNS topic + alarms
+  for tool errors; extend it to security events.)</div>
+
+<div class="callout warn">
+  <span class="label">Verdict</span>
+  Layer 8 is a <b>double-edged control</b>. As an <b>audit trail it is a genuine strength</b> —
+  rich, end-to-end, tenant-scoped, and complemented by CloudTrail. As a <b>data store it carries the
+  platform's most sensitive exposure</b>: prompts and tool I/O in CloudWatch. Today that is safe
+  (synthetic data, no secrets in content), but <b>F8-C is the single most important thing to resolve
+  before this platform touches real tenant data</b>, alongside bounding the legacy log group (F8-A),
+  adding a CMK (F8-B), and alerting on security events (F8-D).
+</div>
+
+<div class="nav">
+  <span><a href="phase-7-iam-least-privilege.html">← Layer 7: IAM Least Privilege</a></span>
+  <span><a href="phase-9-network-posture.html">Next → Layer 9: Network Posture</a></span>
+</div>
+
+<footer class="doc">
+  SRE Agentic Platform · Security Review · Layer 8 of 10 · Evidence captured live from account
+  001961766007 (us-east-1). Dev environment, synthetic data.
+</footer>
+
+</div>
+</body>
+</html>
