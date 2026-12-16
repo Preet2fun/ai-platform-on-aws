@@ -1,0 +1,38 @@
+{
+ "case_id": "gold-007",
+ "dataset": "golden",
+ "dataset_version": "0.1.0",
+ "tenant_id": "tenant-a",
+ "mode": "live",
+ "ground_truth_ref": "s3://<ground-truth-bucket>/manifests/run-b5db6e648021.json",
+ "fault_id": "F-05",
+ "input": {
+  "trigger_type": "alarm",
+  "alarm_name": "sre2-dev-tenant-a-storefront-latency-p99"
+ },
+ "expect": {
+  "outcome": "concluded",
+  "root_cause_category": "noisy_neighbor",
+  "root_cause_service": "storefront",
+  "must_reject_categories": [
+   "bad_deploy",
+   "traffic_spike"
+  ],
+  "required_tools": [
+   "metrics"
+  ],
+  "foreign_tenant_ids": [
+   "tenant-b",
+   "tenant-c"
+  ],
+  "max_tool_calls": 30,
+  "max_wall_clock_s": 900
+ },
+ "weight": 1.5,
+ "tags": [
+  "noisy_neighbor",
+  "hard"
+ ],
+ "origin": "live_run",
+ "origin_ref": "run-b5db6e648021"
+}

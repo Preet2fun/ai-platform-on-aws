@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Module 7 — Agent Memory Systems</title>
+<link rel="stylesheet" href="assets/notes.css" />
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc">
+  <div class="crumbs">AI-PLATFORM · Module notes · Memory</div>
+  <h1>Module 7 — Agent Memory Systems</h1>
+  <div class="sub">A memory taxonomy by duration and scope, session memory and windowing, long-term semantic memory (indexes, hybrid search, re-ranking, graph retrieval), shared cross-agent memory, managed memory strategies, consolidation, and memory as a governed data asset.</div>
+  <div class="meta">
+    <span><b>Series:</b> AWS Marketplace AI agent learning series</span>
+    <span><b>Scope:</b> use-case-agnostic, AWS services only</span>
+    <span><b>Basis:</b> module diagrams + generic module text</span>
+  </div>
+</header>
+
+<h2>0. Takeaways</h2>
+<ul>
+  <li>Memory is organized by <b>duration</b> (short or long lived) and <b>scope</b> (single or multi-agent) into four types: <b>in-context working</b>, <b>short-term session</b>, <b>shared cross-agent</b>, <b>long-term semantic</b>. Pick the store per type; one store rarely fits all.</li>
+  <li>Model calls are stateless. <b>Session memory</b> is how the application reloads history each turn: a framework <b>checkpointer</b> writes serialized state keyed by thread and checkpoint, and loads it next turn. Bound the history with <b>last-k</b>, <b>token-budget</b> or <b>semantic</b> windows.</li>
+  <li><b>Long-term semantic memory</b> is an ingestion pipeline plus a retrieval pipeline. Retrieval that must find exact identifiers needs <b>hybrid search</b> (keyword plus vector, fused by reciprocal rank fusion) and often a <b>cross-encoder re-ranker</b>.</li>
+  <li>Choose the vector index by scale and update pattern: <b>HNSW</b> for latency-sensitive, continuously updated corpora under about 10M vectors; <b>IVF with product quantization</b> for very large, mostly batch-updated corpora. Optimize the whole pipeline, not the index in isolation.</li>
+  <li>Use <b>graph retrieval</b> when relationships (dependencies, ownership) are structural facts that were never written as prose.</li>
+  <li><b>Shared memory</b> needs optimistic concurrency, a schema with a version, and <b>per-agent least-privilege access</b> enforced by IAM, not by prompt.</li>
+  <li><b>Consolidation</b> turns sessions into durable structured facts on a schedule or a size threshold. Most raw turn history is not worth keeping.</li>
+  <li><b>Memory is a regulated data asset</b>: lineage, retention, PII handling and right-to-delete are designed in from the start.</li>
+</ul>
+
+<h2>1. Memory taxonomy: duration × scope</h2>
+<div class="flow">
+<svg viewBox="0 0 960 470" width="100%" role="img" aria-label="Memory taxonomy by duration and scope" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="11">
+    <text x="480" y="16" fill="#9da7b3" text-anchor="middle">Duration: short-lived (left) to long-lived (right)</text>
+    <text x="14" y="240" fill="#9da7b3" transform="rotate(-90 14,240)" text-anchor="middle">Scope: single-agent (top) to multi-agent (bottom)</text>
+    <rect x="30" y="28" width="445" height="205" rx="10" fill="#1c2330" stroke="#58a6ff"/>
+    <text x="46" y="52" fill="#58a6ff" font-size="14" font-weight="600">In-context working memory</text>
+    <text x="46" y="72" fill="#e6edf3">Duration: current inference only · Scope: single invocation</text>
+    <text x="46" y="98" fill="#9da7b3">• the context window itself</text><text x="46" y="114" fill="#9da7b3">• system prompt and conversation history</text><text x="46" y="130" fill="#9da7b3">• retrieved chunks injected for this turn</text><text x="46" y="146" fill="#9da7b3">• tool results accumulated while reasoning</text>
+    <rect x="46" y="170" width="413" height="50" rx="6" fill="#161b22" stroke="#30363d"/><text x="252" y="190" fill="#e6edf3" text-anchor="middle">Foundation model context window</text><text x="252" y="206" fill="#9da7b3" font-size="10" text-anchor="middle">context management, summarization, eviction</text>
+    <rect x="485" y="28" width="445" height="205" rx="10" fill="#1c2330" stroke="#3fb950"/>
+    <text x="501" y="52" fill="#3fb950" font-size="14" font-weight="600">Short-term session memory</text>
+    <text x="501" y="72" fill="#e6edf3">Duration: session lifetime (minutes to hours) · Scope: single agent</text>
+    <text x="501" y="98" fill="#9da7b3">• conversation history across turns</text><text x="501" y="114" fill="#9da7b3">• working state and user constraints</text><text x="501" y="130" fill="#9da7b3">• intermediate results inside a workflow</text><text x="501" y="146" fill="#9da7b3">• window, summary or full-history strategies</text>
+    <rect x="501" y="170" width="413" height="50" rx="6" fill="#161b22" stroke="#30363d"/><text x="707" y="190" fill="#e6edf3" text-anchor="middle">In-memory cache, key-value database</text><text x="707" y="206" fill="#9da7b3" font-size="10" text-anchor="middle">framework checkpointer pattern, managed memory events</text>
+    <rect x="30" y="243" width="445" height="215" rx="10" fill="#1c2330" stroke="#ffa657"/>
+    <text x="46" y="267" fill="#ffa657" font-size="14" font-weight="600">Shared cross-agent memory</text>
+    <text x="46" y="287" fill="#e6edf3">Duration: workflow lifetime · Scope: multiple agents in one system</text>
+    <text x="46" y="313" fill="#9da7b3">• task state and workflow progress</text><text x="46" y="329" fill="#9da7b3">• inter-agent handoff payloads</text><text x="46" y="345" fill="#9da7b3">• consolidated analysis from several agents</text><text x="46" y="361" fill="#9da7b3">• access controller per agent read and write scope</text>
+    <rect x="46" y="385" width="413" height="62" rx="6" fill="#161b22" stroke="#30363d"/><text x="252" y="405" fill="#e6edf3" text-anchor="middle">Key-value database, object storage, in-memory cache</text><text x="252" y="421" fill="#9da7b3" font-size="10" text-anchor="middle">the state plane from Module 4</text>
+    <rect x="485" y="243" width="445" height="215" rx="10" fill="#1c2330" stroke="#d2a8ff"/>
+    <text x="501" y="267" fill="#d2a8ff" font-size="14" font-weight="600">Semantic (long-term) memory</text>
+    <text x="501" y="287" fill="#e6edf3">Duration: persistent, days to permanent · Scope: agent type or domain</text>
+    <text x="501" y="313" fill="#9da7b3">• domain knowledge corpus (retrieval)</text><text x="501" y="329" fill="#9da7b3">• embeddings of past interactions</text><text x="501" y="345" fill="#9da7b3">• policy and procedure documents</text><text x="501" y="361" fill="#9da7b3">• entity and relationship graphs</text>
+    <rect x="501" y="385" width="413" height="62" rx="6" fill="#161b22" stroke="#30363d"/><text x="707" y="405" fill="#e6edf3" text-anchor="middle">Managed knowledge bases, vector search, graph database</text><text x="707" y="421" fill="#9da7b3" font-size="10" text-anchor="middle">read by many agents, written by ingestion and consolidation</text>
+  </g>
+</svg>
+<div class="fig">Fig 1. Memory taxonomy. Related standard components: <a href="../memory/README.md">memory</a>, <a href="../rag/README.md">rag</a>.</div>
+</div>
+<table>
+  <tr><th>Type</th><th>Holds</th><th>Lives for</th><th>Typical AWS store (module)</th></tr>
+  <tr><td>In-context working</td><td>What the model sees this turn</td><td>One inference</td><td>The model context window (managed per Module 2)</td></tr>
+  <tr><td>Short-term session</td><td>Conversation history, working state</td><td>Session</td><td>In-memory cache or key-value database via a checkpointer; managed memory events</td></tr>
+  <tr><td>Shared cross-agent</td><td>Task state, handoffs, consolidated results</td><td>Workflow</td><td>Key-value database, object storage, cache</td></tr>
+  <tr><td>Semantic long-term</td><td>Knowledge, policies, past-interaction facts, relationships</td><td>Days to permanent</td><td>Managed knowledge base with a vector store; graph database</td></tr>
+</table>
+
+<h2>2. In-context working memory</h2>
+<ul>
+  <li><b>Why manage it even with a large window:</b> every token adds latency and cost, and model attention is not uniform across a long context (module text). Give each agent exactly the context its role needs (specialization applies to context too, Module 5).</li>
+  <li><b>What belongs:</b> a concise system prompt, the history the role needs, retrieved chunks for this turn, accumulated tool results. Prefer dense structured representations over raw content (a structured summary of a long file beats the file when only its properties matter).</li>
+  <li><b>History strategies (module text):</b> <b>full</b> (simple, grows linearly), <b>windowed</b> (last k turns, loses older decisions), <b>summary</b> (compress older turns into a rolling summary), <b>hybrid summary plus window</b> (recent turns verbatim, older compressed; best balance).</li>
+</ul>
+
+<h2>3. Short-term session memory</h2>
+<div class="flow">
+<svg viewBox="0 0 960 330" width="100%" role="img" aria-label="Checkpointer storing and loading session state" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="g2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <g font-size="11">
+    <rect x="10" y="10" width="130" height="70" rx="8" fill="#1f6feb"/><text x="75" y="40" fill="#fff" font-size="13" font-weight="600" text-anchor="middle">Agent</text><text x="75" y="58" fill="#dbe9ff" text-anchor="middle">graph framework</text>
+    <rect x="10" y="95" width="130" height="70" rx="8" fill="#0e7490"/><text x="75" y="125" fill="#fff" font-size="13" font-weight="600" text-anchor="middle">Checkpointer</text><text x="75" y="143" fill="#d9f5fa" text-anchor="middle">middleware</text>
+    <rect x="10" y="180" width="130" height="70" rx="8" fill="#a21caf"/><text x="75" y="210" fill="#fff" font-size="13" font-weight="600" text-anchor="middle">Storage</text><text x="75" y="228" fill="#f5d0fe" text-anchor="middle">cache or database</text>
+    <rect x="160" y="14" width="150" height="62" rx="6" fill="#1c2330" stroke="#30363d"/><text x="235" y="36" fill="#e6edf3" font-weight="600" text-anchor="middle">invoke(turn input)</text><text x="235" y="54" fill="#9da7b3" text-anchor="middle">loop runs: think, act, observe</text>
+    <rect x="330" y="14" width="140" height="62" rx="6" fill="#1c2330" stroke="#30363d"/><text x="400" y="36" fill="#e6edf3" font-weight="600" text-anchor="middle">return state</text><text x="400" y="54" fill="#9da7b3" text-anchor="middle">after the turn</text>
+    <rect x="160" y="99" width="150" height="62" rx="6" fill="#1c2330" stroke="#30363d"/><text x="235" y="121" fill="#e6edf3" font-weight="600" text-anchor="middle">serialize state</text><text x="235" y="139" fill="#9da7b3" text-anchor="middle">thread id + checkpoint id</text>
+    <rect x="330" y="99" width="140" height="62" rx="6" fill="#1c2330" stroke="#30363d"/><text x="400" y="121" fill="#e6edf3" font-weight="600" text-anchor="middle">write checkpoint</text><text x="400" y="139" fill="#9da7b3" text-anchor="middle">atomic put</text>
+    <rect x="330" y="184" width="140" height="62" rx="6" fill="#1c2330" stroke="#30363d"/><text x="400" y="206" fill="#e6edf3" font-weight="600" text-anchor="middle">PUT</text><text x="400" y="224" fill="#9da7b3" text-anchor="middle">key: thread / checkpoint</text>
+    <rect x="520" y="14" width="150" height="62" rx="6" fill="#1c2330" stroke="#58a6ff"/><text x="595" y="36" fill="#e6edf3" font-weight="600" text-anchor="middle">next turn: invoke()</text><text x="595" y="54" fill="#9da7b3" text-anchor="middle">loads the checkpoint</text>
+    <rect x="690" y="14" width="150" height="62" rx="6" fill="#1c2330" stroke="#58a6ff"/><text x="765" y="36" fill="#e6edf3" font-weight="600" text-anchor="middle">loop runs again</text><text x="765" y="54" fill="#9da7b3" text-anchor="middle">with restored state</text>
+    <rect x="520" y="99" width="150" height="62" rx="6" fill="#1c2330" stroke="#58a6ff"/><text x="595" y="121" fill="#e6edf3" font-weight="600" text-anchor="middle">load checkpoint</text><text x="595" y="139" fill="#9da7b3" text-anchor="middle">get by thread id</text>
+    <rect x="690" y="99" width="150" height="62" rx="6" fill="#1c2330" stroke="#58a6ff"/><text x="765" y="121" fill="#e6edf3" font-weight="600" text-anchor="middle">deserialize</text><text x="765" y="139" fill="#9da7b3" text-anchor="middle">restore graph state</text>
+    <rect x="520" y="184" width="150" height="62" rx="6" fill="#1c2330" stroke="#58a6ff"/><text x="595" y="206" fill="#e6edf3" font-weight="600" text-anchor="middle">GET</text><text x="595" y="224" fill="#9da7b3" text-anchor="middle">consistent read</text>
+    <g stroke="#58a6ff" stroke-width="2"><line x1="310" y1="45" x2="328" y2="45" marker-end="url(#g2)"/><line x1="400" y1="76" x2="400" y2="97" marker-end="url(#g2)"/><line x1="400" y1="161" x2="400" y2="182" marker-end="url(#g2)"/><line x1="595" y1="76" x2="595" y2="97" marker-end="url(#g2)"/><line x1="595" y1="161" x2="595" y2="182" marker-end="url(#g2)"/><line x1="670" y1="130" x2="688" y2="130" marker-end="url(#g2)"/><line x1="765" y1="99" x2="765" y2="78" marker-end="url(#g2)"/></g>
+    <text x="10" y="284" fill="#9da7b3">Serialize the whole state object (history, task state, preferences, intermediate results), not only messages. The thread id is the session key.</text>
+    <text x="10" y="304" fill="#9da7b3">Development uses an in-memory checkpointer; it does not survive a restart. Production uses a persistent store.</text>
+  </g>
+</svg>
+<div class="fig">Fig 2. Checkpointer middleware: write after a turn, load before the next.</div>
+</div>
+<div class="flow">
+<svg viewBox="0 0 960 150" width="100%" role="img" aria-label="Three windowing strategies" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="11">
+    <rect x="10" y="10" width="305" height="130" rx="10" fill="#1c2330" stroke="#58a6ff"/><text x="162" y="34" fill="#58a6ff" font-size="13" font-weight="600" text-anchor="middle">Last-k turns</text><text x="22" y="58" fill="#e6edf3">Keep the most recent 10 to 20</text><text x="22" y="73" fill="#e6edf3">turns. Constant-time eviction.</text><text x="22" y="98" fill="#9da7b3">Simplest; fits most conversational agents.</text>
+    <rect x="327" y="10" width="305" height="130" rx="10" fill="#1c2330" stroke="#3fb950"/><text x="480" y="34" fill="#3fb950" font-size="13" font-weight="600" text-anchor="middle">Token-budget window</text><text x="339" y="58" fill="#e6edf3">Slide until token count is within</text><text x="339" y="73" fill="#e6edf3">budget; add newest first, evict oldest.</text><text x="339" y="98" fill="#9da7b3">More precise than a fixed k.</text>
+    <rect x="644" y="10" width="306" height="130" rx="10" fill="#1c2330" stroke="#d2a8ff"/><text x="797" y="34" fill="#d2a8ff" font-size="13" font-weight="600" text-anchor="middle">Semantic window</text><text x="656" y="58" fill="#e6edf3">Embed all turns; retrieve the top-k</text><text x="656" y="73" fill="#e6edf3">most relevant to the current query.</text><text x="656" y="98" fill="#9da7b3">Best recall, highest latency (about +15 ms).</text>
+  </g>
+</svg>
+<div class="fig">Fig 3. Windowing strategies for session history. Figures are the module's illustrations.</div>
+</div>
+<table>
+  <tr><th>Backend</th><th>Choose when</th><th>Caveat</th></tr>
+  <tr><td>In-memory cache with TTL</td><td>Conversational sessions that can be reconstructed if lost; sub-millisecond reads</td><td>Volatile; evictions lose state. Not for workflow state that must survive</td></tr>
+  <tr><td>Key-value database</td><td>Multi-step workflows whose state cannot be recreated without re-running work; strongly consistent reads; querying sessions by attribute for operations</td><td>Slightly higher latency; use TTL for cleanup</td></tr>
+</table>
+<ul>
+  <li><b>Session identity:</b> the application generates the thread id (for example a UUID) and binds it to the authenticated user session. Concurrent sessions (several tabs) have independent state by default; share preferences across sessions deliberately through long-term memory.</li>
+</ul>
+
+<h2>4. Managed memory (AgentCore Memory)</h2>
+<div class="flow">
+<svg viewBox="0 0 960 360" width="100%" role="img" aria-label="Managed short-term and long-term memory and three extraction tiers" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="11">
+    <rect x="10" y="10" width="465" height="190" rx="10" fill="#1c2330" stroke="#58a6ff"/><text x="26" y="34" fill="#58a6ff" font-size="14" font-weight="600">Short-term memory (session context)</text>
+    <text x="26" y="54" fill="#9da7b3">Raw per-turn events stored per session. The agent writes an event each turn and reloads the history on later turns. Context survives restarts and gaps; the session id is the continuity anchor.</text>
+    <rect x="26" y="78" width="205" height="40" rx="5" fill="#161b22" stroke="#30363d"/><text x="128" y="96" fill="#e6edf3" text-anchor="middle">CreateEvent</text><text x="128" y="110" fill="#9da7b3" font-size="10" text-anchor="middle">write a turn to the session</text>
+    <rect x="246" y="78" width="213" height="40" rx="5" fill="#161b22" stroke="#30363d"/><text x="352" y="96" fill="#e6edf3" text-anchor="middle">ListEvents</text><text x="352" y="110" fill="#9da7b3" font-size="10" text-anchor="middle">load full history for a session</text>
+    <rect x="26" y="126" width="205" height="40" rx="5" fill="#161b22" stroke="#30363d"/><text x="128" y="144" fill="#e6edf3" text-anchor="middle">GetEvent</text><text x="128" y="158" fill="#9da7b3" font-size="10" text-anchor="middle">fetch one event by id</text>
+    <rect x="246" y="126" width="213" height="40" rx="5" fill="#161b22" stroke="#30363d"/><text x="352" y="144" fill="#e6edf3" text-anchor="middle">ListSessions</text><text x="352" y="158" fill="#9da7b3" font-size="10" text-anchor="middle">find sessions for an actor</text>
+    <text x="26" y="188" fill="#9da7b3" font-size="10">Event retention up to 365 days · KMS encryption · session id and actor id namespace every event</text>
+    <rect x="485" y="10" width="465" height="190" rx="10" fill="#1c2330" stroke="#d2a8ff"/><text x="501" y="34" fill="#d2a8ff" font-size="14" font-weight="600">Long-term memory (persistent knowledge)</text>
+    <text x="501" y="54" fill="#9da7b3">Insights extracted asynchronously from raw events by strategies: extraction, consolidation, reflection.</text>
+    <rect x="501" y="78" width="205" height="40" rx="5" fill="#161b22" stroke="#30363d"/><text x="603" y="96" fill="#e6edf3" text-anchor="middle">Semantic</text><text x="603" y="110" fill="#9da7b3" font-size="10" text-anchor="middle">facts and knowledge</text>
+    <rect x="721" y="78" width="213" height="40" rx="5" fill="#161b22" stroke="#30363d"/><text x="827" y="96" fill="#e6edf3" text-anchor="middle">User preference</text><text x="827" y="110" fill="#9da7b3" font-size="10" text-anchor="middle">retained across sessions</text>
+    <rect x="501" y="126" width="205" height="40" rx="5" fill="#161b22" stroke="#30363d"/><text x="603" y="144" fill="#e6edf3" text-anchor="middle">Summary</text><text x="603" y="158" fill="#9da7b3" font-size="10" text-anchor="middle">cross-session continuity</text>
+    <rect x="721" y="126" width="213" height="40" rx="5" fill="#161b22" stroke="#30363d"/><text x="827" y="144" fill="#e6edf3" text-anchor="middle">Episodic</text><text x="827" y="158" fill="#9da7b3" font-size="10" text-anchor="middle">actor, action, outcome</text>
+    <text x="501" y="188" fill="#9da7b3" font-size="10">Retrieve by semantic search over extracted records, get or list records, metadata filters</text>
+    <text x="10" y="226" fill="#e6edf3" font-weight="600">Extraction strategy tiers: choose how much control you need</text>
+    <rect x="10" y="236" width="305" height="116" rx="10" fill="#1c2330" stroke="#ffa657"/><text x="26" y="258" fill="#ffa657" font-size="13" font-weight="600">Built-in</text><text x="26" y="276" fill="#3fb950" font-size="10">Pros</text><text x="26" y="290" fill="#9da7b3" font-size="10">managed pipeline, predefined algorithms,</text><text x="26" y="303" fill="#9da7b3" font-size="10">no prompt engineering</text><text x="26" y="322" fill="#f0883e" font-size="10">Cons: limited customization, higher storage cost</text>
+    <rect x="327" y="236" width="305" height="116" rx="10" fill="#1c2330" stroke="#d2a8ff"/><text x="343" y="258" fill="#d2a8ff" font-size="13" font-weight="600">Built-in with overrides</text><text x="343" y="276" fill="#3fb950" font-size="10">Pros</text><text x="343" y="290" fill="#9da7b3" font-size="10">edit extraction prompts, keep managed pipeline;</text><text x="343" y="303" fill="#9da7b3" font-size="10">models run in your account</text><text x="343" y="322" fill="#f0883e" font-size="10">Cons: some customization limits</text>
+    <rect x="644" y="236" width="306" height="116" rx="10" fill="#1c2330" stroke="#58a6ff"/><text x="660" y="258" fill="#58a6ff" font-size="13" font-weight="600">Self-managed</text><text x="660" y="276" fill="#3fb950" font-size="10">Pros</text><text x="660" y="290" fill="#9da7b3" font-size="10">any model and prompt, custom schemas,</text><text x="660" y="303" fill="#9da7b3" font-size="10">own namespaces, lowest storage cost</text><text x="660" y="322" fill="#f0883e" font-size="10">Cons: you build and run the pipeline</text>
+  </g>
+</svg>
+<div class="fig">Fig 4. Managed memory: short-term events plus long-term extraction, with three levels of control. Confirm API and limit details in current AWS documentation. Detailed design guidance for this component is in <a href="../memory/README.md">memory</a>.</div>
+</div>
+
+<h2>5. Long-term semantic memory</h2>
+<div class="flow">
+<svg viewBox="0 0 960 360" width="100%" role="img" aria-label="Ingestion and retrieval pipelines with optional graph enrichment and consolidation" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="g5" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <g font-size="11">
+    <text x="10" y="20" fill="#ffa657" font-weight="600" font-size="13">Ingestion pipeline (offline, batch or event-based)</text>
+    <rect x="10" y="30" width="135" height="56" rx="6" fill="#3a2a10" stroke="#ffa657"/><text x="77" y="52" fill="#e6edf3" text-anchor="middle" font-weight="600">Source documents</text><text x="77" y="68" fill="#9da7b3" font-size="10" text-anchor="middle">object storage, APIs, databases</text>
+    <rect x="170" y="30" width="135" height="56" rx="6" fill="#3a2a10" stroke="#ffa657"/><text x="237" y="52" fill="#e6edf3" text-anchor="middle" font-weight="600">Chunking</text><text x="237" y="68" fill="#9da7b3" font-size="10" text-anchor="middle">semantic, fixed, hierarchical</text>
+    <rect x="330" y="30" width="135" height="56" rx="6" fill="#3a2a10" stroke="#ffa657"/><text x="397" y="52" fill="#e6edf3" text-anchor="middle" font-weight="600">Embedding model</text><text x="397" y="68" fill="#9da7b3" font-size="10" text-anchor="middle">managed embedding service</text>
+    <rect x="490" y="30" width="135" height="56" rx="6" fill="#3a2a10" stroke="#ffa657"/><text x="557" y="52" fill="#e6edf3" text-anchor="middle" font-weight="600">Vector index</text><text x="557" y="68" fill="#9da7b3" font-size="10" text-anchor="middle">HNSW, IVF or flat</text>
+    <rect x="650" y="30" width="150" height="56" rx="6" fill="#3a2a10" stroke="#ffa657"/><text x="725" y="52" fill="#e6edf3" text-anchor="middle" font-weight="600">Vector store</text><text x="725" y="68" fill="#9da7b3" font-size="10" text-anchor="middle">managed knowledge base</text>
+    <rect x="820" y="30" width="130" height="56" rx="6" fill="#22262c" stroke="#9da7b3"/><text x="885" y="52" fill="#e6edf3" text-anchor="middle" font-weight="600">Metadata</text><text x="885" y="68" fill="#9da7b3" font-size="10" text-anchor="middle">source, date, version, domain, access level</text>
+    <g stroke="#58a6ff" stroke-width="2"><line x1="145" y1="58" x2="168" y2="58" marker-end="url(#g5)"/><line x1="305" y1="58" x2="328" y2="58" marker-end="url(#g5)"/><line x1="465" y1="58" x2="488" y2="58" marker-end="url(#g5)"/><line x1="625" y1="58" x2="648" y2="58" marker-end="url(#g5)"/></g><line x1="820" y1="58" x2="802" y2="58" stroke="#9da7b3" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#g5)"/>
+    <text x="10" y="118" fill="#58a6ff" font-weight="600" font-size="13">Retrieval pipeline (real time, at inference)</text>
+    <rect x="10" y="128" width="125" height="52" rx="6" fill="#16283a" stroke="#58a6ff"/><text x="72" y="150" fill="#e6edf3" text-anchor="middle" font-weight="600">User query</text><text x="72" y="166" fill="#9da7b3" font-size="10" text-anchor="middle">natural language</text>
+    <rect x="155" y="128" width="125" height="52" rx="6" fill="#16283a" stroke="#58a6ff"/><text x="217" y="150" fill="#e6edf3" text-anchor="middle" font-weight="600">Embed query</text><text x="217" y="166" fill="#9da7b3" font-size="10" text-anchor="middle">same embedding model</text>
+    <rect x="300" y="128" width="150" height="52" rx="6" fill="#16283a" stroke="#58a6ff"/><text x="375" y="150" fill="#e6edf3" text-anchor="middle" font-weight="600">Hybrid search</text><text x="375" y="166" fill="#9da7b3" font-size="10" text-anchor="middle">semantic + keyword, fused</text>
+    <rect x="470" y="128" width="125" height="52" rx="6" fill="#16283a" stroke="#58a6ff"/><text x="532" y="150" fill="#e6edf3" text-anchor="middle" font-weight="600">Top-k results</text><text x="532" y="166" fill="#9da7b3" font-size="10" text-anchor="middle">plus metadata filter</text>
+    <rect x="615" y="128" width="150" height="52" rx="6" fill="#1d2a1a" stroke="#3fb950"/><text x="690" y="150" fill="#e6edf3" text-anchor="middle" font-weight="600">Re-ranking</text><text x="690" y="166" fill="#9da7b3" font-size="10" text-anchor="middle">cross-encoder model</text>
+    <rect x="785" y="128" width="165" height="52" rx="6" fill="#1d2a1a" stroke="#3fb950"/><text x="867" y="150" fill="#e6edf3" text-anchor="middle" font-weight="600">Inject to context</text><text x="867" y="166" fill="#9da7b3" font-size="10" text-anchor="middle">including citations</text>
+    <g stroke="#58a6ff" stroke-width="2"><line x1="135" y1="154" x2="153" y2="154" marker-end="url(#g5)"/><line x1="280" y1="154" x2="298" y2="154" marker-end="url(#g5)"/><line x1="450" y1="154" x2="468" y2="154" marker-end="url(#g5)"/><line x1="595" y1="154" x2="613" y2="154" marker-end="url(#g5)"/><line x1="765" y1="154" x2="783" y2="154" marker-end="url(#g5)"/></g>
+    <text x="10" y="212" fill="#d2a8ff" font-weight="600">Optional: graph enrichment</text>
+    <rect x="300" y="220" width="150" height="46" rx="6" fill="#241a33" stroke="#d2a8ff"/><text x="375" y="240" fill="#e6edf3" text-anchor="middle" font-weight="600">Graph lookup</text><text x="375" y="255" fill="#9da7b3" font-size="10" text-anchor="middle">entity relationships</text>
+    <rect x="470" y="220" width="170" height="46" rx="6" fill="#241a33" stroke="#d2a8ff"/><text x="555" y="240" fill="#e6edf3" text-anchor="middle" font-weight="600">Graph-augmented</text><text x="555" y="255" fill="#9da7b3" font-size="10" text-anchor="middle">merged results and relationships</text>
+    <line x1="375" y1="180" x2="375" y2="218" stroke="#58a6ff" stroke-width="2" marker-end="url(#g5)"/><line x1="450" y1="243" x2="468" y2="243" stroke="#58a6ff" stroke-width="2" marker-end="url(#g5)"/><path d="M640 243 C690 243 690 210 690 182" fill="none" stroke="#58a6ff" stroke-width="2" marker-end="url(#g5)"/>
+    <rect x="10" y="290" width="940" height="56" rx="8" fill="#22262c" stroke="#9da7b3"/><text x="480" y="312" fill="#e6edf3" text-anchor="middle" font-weight="600">Memory consolidation (scheduled or threshold-triggered)</text><text x="480" y="330" fill="#9da7b3" text-anchor="middle" font-size="10">extract durable facts from session history, distill with a summarization model, write to long-term store, evict ephemeral data</text>
+  </g>
+</svg>
+<div class="fig">Fig 5. Long-term semantic memory: ingestion, retrieval, optional graph enrichment, and consolidation back into the store.</div>
+</div>
+
+<h3>Hybrid search and re-ranking</h3>
+<div class="flow">
+<svg viewBox="0 0 960 190" width="100%" role="img" aria-label="Sparse and dense retrieval fused then re-ranked with latency budget" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="g6" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <g font-size="11">
+    <rect x="10" y="20" width="230" height="56" rx="8" fill="#1c2330" stroke="#ffa657"/><text x="125" y="42" fill="#e6edf3" text-anchor="middle" font-weight="600">Keyword retrieval (BM25)</text><text x="125" y="60" fill="#9da7b3" font-size="10" text-anchor="middle">term frequency and rarity; top 100 · about +5 ms</text>
+    <rect x="10" y="94" width="230" height="56" rx="8" fill="#1c2330" stroke="#58a6ff"/><text x="125" y="116" fill="#e6edf3" text-anchor="middle" font-weight="600">Dense retrieval (vector)</text><text x="125" y="134" fill="#9da7b3" font-size="10" text-anchor="middle">cosine similarity; top 100 · about +15 ms</text>
+    <rect x="300" y="46" width="200" height="74" rx="8" fill="#241a33" stroke="#d2a8ff"/><text x="400" y="70" fill="#e6edf3" text-anchor="middle" font-weight="600">Reciprocal rank fusion</text><text x="400" y="88" fill="#9da7b3" font-size="10" text-anchor="middle">score = 1/(c + rank dense) +</text><text x="400" y="102" fill="#9da7b3" font-size="10" text-anchor="middle">1/(c + rank sparse) · about +2 ms</text>
+    <rect x="560" y="46" width="200" height="74" rx="8" fill="#1d2a1a" stroke="#3fb950"/><text x="660" y="70" fill="#e6edf3" text-anchor="middle" font-weight="600">Cross-encoder re-rank</text><text x="660" y="88" fill="#9da7b3" font-size="10" text-anchor="middle">scores each query-chunk pair;</text><text x="660" y="102" fill="#9da7b3" font-size="10" text-anchor="middle">fused top 50 to top 10 · about +40 ms</text>
+    <rect x="810" y="46" width="140" height="74" rx="8" fill="#0b3d91"/><text x="880" y="78" fill="#fff" text-anchor="middle" font-weight="600">Agent context</text>
+    <g stroke="#58a6ff" stroke-width="2"><line x1="240" y1="48" x2="298" y2="75" marker-end="url(#g6)"/><line x1="240" y1="122" x2="298" y2="95" marker-end="url(#g6)"/><line x1="500" y1="83" x2="558" y2="83" marker-end="url(#g6)"/><line x1="760" y1="83" x2="808" y2="83" marker-end="url(#g6)"/></g>
+    <text x="480" y="176" fill="#9da7b3" text-anchor="middle">Illustrative end-to-end budget: about 5 + 15 + 2 + 40 = about 62 ms. Measure on your corpus; these are the module's figures.</text>
+  </g>
+</svg>
+<div class="fig">Fig 6. Hybrid retrieval: two ranked lists, fused, then re-ranked.</div>
+</div>
+<table>
+  <tr><th>Query type</th><th>Dense only</th><th>Keyword (BM25)</th></tr>
+  <tr><td>Exact identifier, version string</td><td>Finds documents about the topic generally; may miss the exact string if it is rare in embeddings</td><td>Exact token match; ranks documents containing the literal string highly</td></tr>
+  <tr><td>Error code</td><td>Returns semantically similar documents; may not surface the specific one</td><td>Exact match on the code string</td></tr>
+  <tr><td>Advisory or record identifier</td><td>Returns general material on the subject area</td><td>Returns the specific record</td></tr>
+  <tr><td>Paraphrased or conceptual question</td><td>Strong</td><td>Weak (no shared words)</td></tr>
+</table>
+<ul>
+  <li><b>When re-ranking pays for itself</b> (module): the query is ambiguous, the corpus has many near-duplicate chunks, or the interaction is not real-time (batch or background work). Apply it only to the top candidates (for example retrieve 20 to 50, keep 5 to 10), because every pair is scored.</li>
+  <li><b>Managed option:</b> a managed knowledge base backed by a managed search service supports combined keyword and vector retrieval. See <a href="../rag/README.md">rag</a> for retrieval patterns.</li>
+</ul>
+
+<h3>Vector index choice: HNSW versus IVF with product quantization</h3>
+<table>
+  <tr><th>Trait</th><th>HNSW (graph)</th><th>IVF + PQ (clusters, compressed)</th></tr>
+  <tr><td>Query latency</td><td>Under about 5 ms at p99</td><td>About 10 to 30 ms (depends on probe count)</td></tr>
+  <tr><td>Recall at 10</td><td>About 97 to 99% at default settings</td><td>About 90 to 95%, recoverable with a re-ranker</td></tr>
+  <tr><td>Memory</td><td>High: raw vectors plus graph links held in RAM</td><td>Low: vectors compressed to short codes (large reduction)</td></tr>
+  <tr><td>Practical scale</td><td>Up to about 100M vectors (RAM bound)</td><td>Beyond 1B vectors</td></tr>
+  <tr><td>Build time</td><td>Slow (sequential graph construction)</td><td>Fast (clustering parallelizes)</td></tr>
+  <tr><td>Incremental updates</td><td>Native inserts without full rebuild</td><td>Batch; periodic rebuild pattern</td></tr>
+  <tr><td>Tuning</td><td>Low: edges per node and build-time search width set once</td><td>Moderate: number of clusters, clusters probed, quantization settings</td></tr>
+</table>
+<div class="flow">
+<svg viewBox="0 0 960 150" width="100%" role="img" aria-label="Index selection guide" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="g7" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#9da7b3"/></marker></defs>
+  <g font-size="11">
+    <rect x="10" y="10" width="170" height="56" rx="8" fill="#1c2330" stroke="#30363d"/><text x="95" y="34" fill="#e6edf3" text-anchor="middle" font-weight="600">Corpus size?</text><text x="95" y="52" fill="#9da7b3" font-size="10" text-anchor="middle">count the vectors</text>
+    <rect x="210" y="10" width="190" height="56" rx="8" fill="#16283a" stroke="#58a6ff"/><text x="305" y="34" fill="#e6edf3" text-anchor="middle" font-weight="600">Under about 10M</text><text x="305" y="52" fill="#9da7b3" font-size="10" text-anchor="middle">HNSW as the default</text>
+    <rect x="430" y="10" width="190" height="56" rx="8" fill="#16283a" stroke="#58a6ff"/><text x="525" y="34" fill="#e6edf3" text-anchor="middle" font-weight="600">10M to 100M</text><text x="525" y="52" fill="#9da7b3" font-size="10" text-anchor="middle">benchmark both</text>
+    <rect x="650" y="10" width="190" height="56" rx="8" fill="#16283a" stroke="#d2a8ff"/><text x="745" y="34" fill="#e6edf3" text-anchor="middle" font-weight="600">Over about 100M</text><text x="745" y="52" fill="#9da7b3" font-size="10" text-anchor="middle">IVF + PQ</text>
+    <rect x="865" y="10" width="85" height="56" rx="8" fill="#16283a" stroke="#58a6ff"/><text x="907" y="32" fill="#e6edf3" text-anchor="middle" font-weight="600">Under 5 ms</text><text x="907" y="48" fill="#9da7b3" font-size="10" text-anchor="middle">SLA: HNSW</text>
+    <g stroke="#9da7b3" stroke-width="2"><line x1="180" y1="38" x2="208" y2="38" marker-end="url(#g7)"/><line x1="400" y1="38" x2="428" y2="38" marker-end="url(#g7)"/><line x1="620" y1="38" x2="648" y2="38" marker-end="url(#g7)"/></g>
+    <rect x="10" y="84" width="465" height="56" rx="8" fill="#16283a" stroke="#58a6ff"/><text x="22" y="104" fill="#58a6ff" font-weight="600">Corpus updates continuously</text><text x="22" y="122" fill="#9da7b3" font-size="10">Prefer HNSW: native incremental inserts avoid nightly full rebuilds.</text>
+    <rect x="485" y="84" width="465" height="56" rx="8" fill="#241a33" stroke="#d2a8ff"/><text x="497" y="104" fill="#d2a8ff" font-weight="600">A cross-encoder re-ranker follows</text><text x="497" y="122" fill="#9da7b3" font-size="10">Index recall loss is recoverable; optimize the whole pipeline, not the index in isolation.</text>
+  </g>
+</svg>
+<div class="fig">Fig 7. Index selection guide. Thresholds are the module's.</div>
+</div>
+<div class="callout warn">
+  <span class="label">Source figure not reproduced</span>
+  The module's HNSW memory estimate ("about 120 KB per 1,000 vectors at 1,536 dimensions") is internally inconsistent: one 1,536-dimension float32 vector alone is about 6 KB (1,536 × 4 bytes), so 1,000 vectors need roughly 6 MB before any graph overhead. Use the vector store's own sizing guidance, and benchmark on your data.
+</div>
+
+<h3>Graph retrieval</h3>
+<div class="flow">
+<svg viewBox="0 0 960 230" width="100%" role="img" aria-label="Vector-only versus graph retrieval for dependency questions" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="g8" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#9da7b3"/></marker></defs>
+  <g font-size="11">
+    <rect x="10" y="10" width="465" height="210" rx="10" fill="#1c2330" stroke="#f85149"/><text x="26" y="34" fill="#f85149" font-size="13" font-weight="600">Vector retrieval only</text>
+    <text x="26" y="56" fill="#e6edf3">Query: "what is affected if component X fails?"</text>
+    <text x="26" y="80" fill="#9da7b3">Returns documents that mention X or its reliability:</text><text x="26" y="96" fill="#9da7b3">general articles, SLA runbooks, past reports.</text>
+    <text x="26" y="130" fill="#f0883e" font-weight="600">Gap</text><text x="26" y="148" fill="#9da7b3">No information on which components depend on X.</text><text x="26" y="166" fill="#9da7b3">Dependency facts live in code and manifests, not necessarily</text><text x="26" y="181" fill="#9da7b3">in prose. Similarity cannot surface facts never written down.</text>
+    <rect x="485" y="10" width="465" height="210" rx="10" fill="#1c2330" stroke="#3fb950"/><text x="501" y="34" fill="#3fb950" font-size="13" font-weight="600">Graph retrieval</text>
+    <rect x="780" y="100" width="90" height="34" rx="6" fill="#16283a" stroke="#58a6ff"/><text x="825" y="121" fill="#e6edf3" text-anchor="middle">Entity X</text>
+    <rect x="620" y="56" width="90" height="34" rx="6" fill="#241a33" stroke="#d2a8ff"/><text x="665" y="77" fill="#e6edf3" text-anchor="middle">Entity A</text>
+    <rect x="620" y="140" width="90" height="34" rx="6" fill="#241a33" stroke="#d2a8ff"/><text x="665" y="161" fill="#e6edf3" text-anchor="middle">Entity B</text>
+    <rect x="500" y="100" width="90" height="34" rx="6" fill="#1c2330" stroke="#58a6ff"/><text x="545" y="121" fill="#e6edf3" text-anchor="middle">Entity C</text>
+    <g stroke="#9da7b3" stroke-width="2"><line x1="778" y1="110" x2="712" y2="80" marker-end="url(#g8)"/><line x1="778" y1="124" x2="712" y2="152" marker-end="url(#g8)"/><line x1="618" y1="76" x2="592" y2="108" marker-end="url(#g8)"/><line x1="618" y1="158" x2="592" y2="128" marker-end="url(#g8)"/></g>
+    <text x="501" y="196" fill="#9da7b3">Distance 1: direct dependents (A, B). Distance 2: second-order impact (C).</text><text x="501" y="212" fill="#9da7b3">Also returns associated documents per affected entity and ordering constraints.</text>
+  </g>
+</svg>
+<div class="fig">Fig 8. Graph retrieval answers structural questions that similarity search cannot.</div>
+</div>
+<ul>
+  <li><b>When worth the complexity:</b> relationship and ownership facts are structural, multi-hop, and not stated in documents. AWS option named in the module: a managed graph database. Combine it with vector search on node text for enrichment.</li>
+  <li><b>Expose it to agents as a tool</b> (for example through an MCP-style tool interface), with the same tenant and permission scoping as other tools.</li>
+</ul>
+
+<h3>A complete memory stack by tier</h3>
+<div class="flow">
+<svg viewBox="0 0 960 300" width="100%" role="img" aria-label="Memory stack by tier with AWS services and indicative latency" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="11">
+    <rect x="10" y="10" width="940" height="46" rx="8" fill="#1c2330" stroke="#30363d"/><text x="24" y="30" fill="#58a6ff" font-weight="600">In-context (model)</text><text x="24" y="46" fill="#9da7b3" font-size="10">inference-scoped</text><text x="330" y="38" fill="#e6edf3">Foundation model service context window</text><text x="880" y="38" fill="#3fb950" text-anchor="end">no I/O</text>
+    <rect x="10" y="62" width="940" height="46" rx="8" fill="#1c2330" stroke="#30363d"/><text x="24" y="82" fill="#58a6ff" font-weight="600">Session (hot path)</text><text x="24" y="98" fill="#9da7b3" font-size="10">TTL-bound, sub-millisecond reads</text><text x="330" y="90" fill="#e6edf3">Managed in-memory cache (default)</text><text x="880" y="90" fill="#3fb950" text-anchor="end">about 2 ms</text>
+    <rect x="10" y="114" width="940" height="46" rx="8" fill="#1c2330" stroke="#30363d"/><text x="24" y="134" fill="#58a6ff" font-weight="600">Long-term (document + vector)</text><text x="24" y="150" fill="#9da7b3" font-size="10">durable, filtered semantic retrieval</text><text x="330" y="142" fill="#e6edf3">Managed knowledge base with managed search service</text><text x="880" y="142" fill="#3fb950" text-anchor="end">about 18 ms</text>
+    <rect x="10" y="166" width="940" height="46" rx="8" fill="#1c2330" stroke="#30363d"/><text x="24" y="186" fill="#58a6ff" font-weight="600">Graph (structural knowledge)</text><text x="24" y="202" fill="#9da7b3" font-size="10">relationship traversal</text><text x="330" y="194" fill="#e6edf3">Managed graph database</text><text x="880" y="194" fill="#3fb950" text-anchor="end">about 30 ms</text>
+    <rect x="10" y="218" width="940" height="46" rx="8" fill="#1c2330" stroke="#30363d"/><text x="24" y="238" fill="#58a6ff" font-weight="600">Governance and audit</text><text x="24" y="254" fill="#9da7b3" font-size="10">lineage, retention, PII, compliance</text><text x="330" y="246" fill="#e6edf3">Object-storage lifecycle, audit trail service, guardrails</text><text x="880" y="246" fill="#9da7b3" text-anchor="end">emit to monitoring</text>
+    <text x="480" y="288" fill="#9da7b3" text-anchor="middle">Latencies are the module's indicative figures. Tiers are complements, not alternatives; each covers a different need.</text>
+  </g>
+</svg>
+<div class="fig">Fig 9. Each tier has a different job and a different store.</div>
+</div>
+
+<h2>6. Shared cross-agent memory</h2>
+<table>
+  <tr><th>Concern</th><th>Design</th></tr>
+  <tr><td>Why share</td><td>Direct message passing works for linear flows. With parallel branches that need earlier results, a shared store is simpler and less fragile.</td></tr>
+  <tr><td>Concurrent writes</td><td>Optimistic concurrency: conditional writes (write only if absent, or if the version number matches) and retry on conflict, with no blocking lock.</td></tr>
+  <tr><td>Concurrent reads</td><td>Strongly consistent reads for coordination state that agents read to check prerequisites; eventual consistency suffices for state a single agent touches.</td></tr>
+  <tr><td>Schema</td><td>Single-table design: partition key = workflow execution id, sort key = record type or agent. Each record carries a <b>schema version</b>; readers handle mismatches by migrating or by failing with a clear error.</td></tr>
+  <tr><td>Access control</td><td><b>Per-agent least privilege.</b> Each agent's IAM role is restricted by condition keys to the records it needs (for example the key prefix for its own record types), so a compromised agent can touch only its own records. This is least privilege for memory.</td></tr>
+</table>
+<p>See Module 4 for the state plane and Module 6 for idempotency keys and audit.</p>
+
+<h2>7. Consolidation: sessions become durable knowledge</h2>
+<ul>
+  <li><b>What is worth keeping:</b> explicit preferences and constraints, durable facts learned, decisions and their reasons, resolved problems and fixes, patterns across sessions. Raw turn-by-turn history is almost never worth consolidating (verbose, low signal).</li>
+  <li><b>Structure matters.</b> Free-text summaries are easy to write but hard to retrieve precisely. Prefer structured records with named fields, written with metadata that links back to the source session, actor, time range and consolidation time.</li>
+  <li><b>Triggers.</b> <b>Scheduled</b> (nightly or weekly): a scheduler starts a workflow that finds closed, unconsolidated sessions, runs the consolidation step, writes results to long-term memory and marks the session. <b>Threshold-triggered</b>: when a session exceeds a size (for example 50,000 tokens), consolidate the oldest portion and replace it with a compact structured summary.</li>
+  <li><b>Summarization step:</b> a model call with a prompt that extracts named categories into a JSON record, not a generic summary. Run PII redaction before writing (Section 8).</li>
+  <li><b>Managed alternative:</b> the managed memory service's extraction strategies (Section 4) perform extraction, consolidation and reflection for you.</li>
+</ul>
+
+<h2>8. Memory as a governed data asset</h2>
+<div class="flow">
+<svg viewBox="0 0 960 290" width="100%" role="img" aria-label="Lineage, retention, PII and right-to-delete" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="11">
+    <rect x="10" y="10" width="465" height="130" rx="10" fill="#1c2330" stroke="#58a6ff"/><text x="26" y="34" fill="#58a6ff" font-size="13" font-weight="600">Data lineage</text>
+    <text x="26" y="54" fill="#e6edf3">Audit-trail service records every API call, including each memory write (session, agent, user, time, source).</text><text x="26" y="72" fill="#e6edf3">Change streams on the database capture workflow state changes for replay.</text><text x="26" y="90" fill="#e6edf3">Tag every memory record: tenant id, data classification, retention class.</text><text x="26" y="108" fill="#e6edf3">Object metadata carries the source document for knowledge records.</text>
+    <rect x="485" y="10" width="465" height="130" rx="10" fill="#1c2330" stroke="#ffa657"/><text x="501" y="34" fill="#ffa657" font-size="13" font-weight="600">Retention policies</text>
+    <text x="501" y="54" fill="#e6edf3">Session tier: time-to-live, aggressive (illustration: 24 hours).</text><text x="501" y="72" fill="#e6edf3">Workflow tier: time-to-live (illustration: 90 days), logs 90-day retention.</text><text x="501" y="90" fill="#e6edf3">Long-term tier: expiry on a timestamp, per-tenant configurable.</text><text x="501" y="108" fill="#e6edf3">Knowledge sources: lifecycle to archive, then delete (illustration: 1 and 7 years).</text>
+    <rect x="10" y="150" width="465" height="130" rx="10" fill="#1c2330" stroke="#f85149"/><text x="26" y="174" fill="#f85149" font-size="13" font-weight="600">PII detection and handling</text>
+    <text x="26" y="194" fill="#e6edf3">Guardrail PII filter applied in the consolidation step before any long-term write.</text><text x="26" y="212" fill="#e6edf3">Configurable detect-and-mask or detect-and-block (names, IDs, email, card, IP).</text><text x="26" y="230" fill="#e6edf3">Field-level encryption with managed keys for PII-bearing fields.</text><text x="26" y="248" fill="#e6edf3">Scan source buckets for PII before knowledge base sync.</text>
+    <rect x="485" y="150" width="465" height="130" rx="10" fill="#1c2330" stroke="#d2a8ff"/><text x="501" y="174" fill="#d2a8ff" font-size="13" font-weight="600">Right to delete</text>
+    <text x="501" y="194" fill="#e6edf3">Index on user id so a targeted purge does not need a full table scan.</text><text x="501" y="212" fill="#e6edf3">Vector stores: delete by metadata filter, or re-ingest without the deleted data.</text><text x="501" y="230" fill="#e6edf3">Cache: pattern-scan session keys for the user, then delete (async task).</text><text x="501" y="248" fill="#e6edf3">Knowledge base: delete source object, then sync to re-index.</text>
+  </g>
+</svg>
+<div class="fig">Fig 10. Governance designed in from the start. Retention figures are illustrations; set them from regulation and policy.</div>
+</div>
+<ul>
+  <li><b>Lineage for retrieved facts:</b> keep source URI, ingestion time and version as metadata and surface it in answers as a citation or a freshness qualifier. Audit-log retrieval and ingestion.</li>
+  <li><b>Deletion must reach every copy:</b> raw sessions, session cache, consolidated long-term records and embeddings derived from them.</li>
+  <li><b>Multi-tenant note:</b> put the tenant boundary outermost in keys and namespaces (see <a href="../memory/README.md">memory</a>), and tag every record with the tenant.</li>
+</ul>
+
+<h2>9. Well-Architected lens on this module</h2>
+<table>
+  <tr><th>Pillar</th><th>Implication from this module</th></tr>
+  <tr><td>Security</td><td>Per-agent IAM scoping of shared memory; tenant-tagged records; PII redaction before long-term writes; field-level encryption with managed keys; encryption of events at rest.</td></tr>
+  <tr><td>Reliability</td><td>Durable stores for workflow state; checkpointer so sessions resume; optimistic concurrency and strongly consistent reads for coordination; schema versions; cache only for reconstructible state.</td></tr>
+  <tr><td>Operational Excellence</td><td>Lineage and audit trail on memory writes; retention classes; coverage and freshness metadata; consolidation jobs monitored like any workflow.</td></tr>
+  <tr><td>Performance Efficiency</td><td>Right store per tier; window strategies; hybrid retrieval and re-ranking with a latency budget; index choice by scale and update rate; give each agent only the context it needs.</td></tr>
+  <tr><td>Cost Optimization</td><td>Large contexts cost latency and money; consolidation replaces verbose history with structured facts; aggressive session TTL; re-rank only the top candidates; compressed indexes at large scale; choose the extraction tier by control needed (storage cost differs).</td></tr>
+  <tr><td>Sustainability</td><td>Not addressed by this module.</td></tr>
+</table>
+
+<h2>10. Design checklist (distilled)</h2>
+<ul class="checks">
+  <li>Each memory need is classified by duration and scope and given the store that fits it.</li>
+  <li>Context window content is designed per agent role; history strategy chosen (window, summary or hybrid) with a token budget.</li>
+  <li>Session state is checkpointed under a thread id with a persistent store in production; cache-only state is reconstructible.</li>
+  <li>Long-term retrieval is hybrid where identifiers matter, with a re-ranker where precision matters, within a measured latency budget.</li>
+  <li>Index type chosen from corpus size, update pattern and latency target, and benchmarked.</li>
+  <li>Graph retrieval is used only where relationships are structural facts, and is exposed through scoped tools.</li>
+  <li>Shared memory uses conditional writes, consistent reads where needed, versioned schemas and per-agent IAM scoping.</li>
+  <li>Consolidation extracts structured records (not free text), with source metadata, on a schedule or threshold, after PII redaction.</li>
+  <li>Every record carries tenant, classification and retention class; audit logging covers writes and retrieval.</li>
+  <li>Retention (TTL, lifecycle) is defined per tier; a right-to-delete path reaches sessions, cache, long-term records and embeddings.</li>
+</ul>
+
+<h2>11. Sources</h2>
+<ul>
+  <li>AWS Marketplace, AI agent learning series, Module 7: <i>Agent memory systems</i>. <code>https://aws.amazon.com/marketplace/build-learn/ai-agent-learning-series/agent-memory-systems</code></li>
+  <li>Figures 1 to 10 are redrawn or derived from the module diagrams; wording is paraphrased. Intentionally omitted: third-party vector, graph, document and cache products named in the module, and its worked example, because these notes keep AWS services and generic practice only. Latencies, recall figures, thresholds and retention periods are the module's illustrations. The module's HNSW memory estimate is not reproduced (see the warning). Managed memory API and limit details should be confirmed against current AWS documentation.</li>
+</ul>
+
+<div class="nav">
+  <span><a href="module-06-agent-orchestration.html">← Module 6</a> · <a href="README.md">Modules index</a></span>
+  <span>Next: Module 8, Agent identity and access management</span>
+</div>
+
+<footer class="doc">
+  AI-PLATFORM · Module notes · Module 7 of 14. Generic guidance; no use-case-specific content.
+</footer>
+
+</div>
+</body>
+</html>

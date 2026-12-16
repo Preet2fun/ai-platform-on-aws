@@ -48,12 +48,26 @@ Working agreement for revamping the SRE multi-agent use case using the AWS Marke
 - Tenant 3 is **SAML via Microsoft Entra**; the user will provide the Entra tenant. Treat it
   as a real, planned IdP in all designs. Do not mock it.
 
-- **The approved working plan is `PRODUCTION/use-cases/sre-v2/DESIGN-PLAN.md`.** Follow it during
-  implementation. Changes to the plan are edited in that file and logged in its Change Log
-  before building. Task order and status live in its section 13.
+- **The design is `PRODUCTION/use-cases/sre-v2/design-and-architecture/` (19 documents), the security
+  design is `sre-v2/security/` (3 files), the 14-day plan is `sre-v2/PLAN.md`, and every decision with
+  its reasoning and change log is the single file `sre-v2/docs/DECISIONS.md`.** Follow them during
+  implementation. Change the owning document, log it in DECISIONS.md, run `scripts/check-docs.py`, then
+  build. The first-pass plan and ADRs are history in `sre-v2/archive/`.
 - Pooled tenancy, new dedicated VPC, RCA plus proposal only (no write permissions on the workload),
   alarm-triggered plus on-demand investigations, scripted deploys (no CI/CD yet), own evals plus
   AgentCore Evaluations, no third-party tools.
+
+- **How module content is applied (user ruling, from Module 6):** adopt the modules' **design
+  principles and best practices**, not their example use cases or example tooling. Module pages
+  and images use other use cases and third-party tools as examples; SRE v2 uses only the AWS
+  services, tools and technology chosen in the design documents (no third-party tools). Module notes
+  in `AI-PLATFORM/modules/` stay generic and omit third-party product names.
+- Work is done directly in the chat session, not through Kiro workflows (DECISIONS D18).
+- **Module lessons 5 to 8 and 12 are applied** in the design set (done 2026-11-27). When Modules 9, 10, 11, 13
+  or 14 arrive, write the generic note in `AI-PLATFORM/modules/` first, then revise the design documents
+  that flag them (data-and-retrieval, deployment-lifecycle) and log it in DECISIONS.md.
+- **Review gate:** no build and no AWS spike resources until the user has reviewed the design and security
+  documents and says go; then follow `PLAN.md`.
 
 ## Module map (user's URL order)
 1 Introduction to AI agents - 2 Agent frameworks and building blocks - 3 Agent evaluation

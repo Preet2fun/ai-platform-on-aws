@@ -1,0 +1,287 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: SRE v2 data - DynamoDB tables and S3 buckets. Design - design-and-architecture/system-architecture.md sections 6 and 7, multi-tenancy.md section 3.
+
+Parameters:
+  Env:
+    Type: String
+    Default: dev
+  AdminPrincipalArn:
+    Type: String
+    Description: IAM principal of the platform owner, kept allowed on the ground-truth bucket so the bucket stays manageable.
+    Default: arn:aws:iam::001961766007:user/pratik.patel@motadata.com
+
+Resources:
+  # ---------- tenant registry ----------
+  TenantsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub "sre2-${Env}-tenants"
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      AttributeDefinitions:
+        - { AttributeName: tenant_id, AttributeType: S }
+        - { AttributeName: idp_name, AttributeType: S }
+      KeySchema: [{ AttributeName: tenant_id, KeyType: HASH }]
+      GlobalSecondaryIndexes:
+        - IndexName: gsi-idp
+          KeySchema: [{ AttributeName: idp_name, KeyType: HASH }]
+          Projection: { ProjectionType: ALL }
+      SSESpecification: { SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: data }
+        - { Key: classification, Value: integrity-critical }
+
+  # ---------- investigations (stream feeds progress events) ----------
+  InvestigationsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub "sre2-${Env}-investigations"
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      AttributeDefinitions:
+        - { AttributeName: tenant_id, AttributeType: S }
+        - { AttributeName: investigation_id, AttributeType: S }
+        - { AttributeName: status_created, AttributeType: S }
+      KeySchema:
+        - { AttributeName: tenant_id, KeyType: HASH }
+        - { AttributeName: investigation_id, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: gsi-status-time
+          KeySchema:
+            - { AttributeName: tenant_id, KeyType: HASH }
+            - { AttributeName: status_created, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      StreamSpecification: { StreamViewType: NEW_AND_OLD_IMAGES }
+      TimeToLiveSpecification: { AttributeName: ttl_epoch, Enabled: true }
+      SSESpecification: { SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: data }
+        - { Key: classification, Value: tenant-confidential }
+
+  # ---------- change ledger ----------
+  ChangesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "sre2-${Env}-changes"
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      AttributeDefinitions:
+        - { AttributeName: scope_service, AttributeType: S }
+        - { AttributeName: ts_change, AttributeType: S }
+        - { AttributeName: scope, AttributeType: S }
+      KeySchema:
+        - { AttributeName: scope_service, KeyType: HASH }
+        - { AttributeName: ts_change, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: gsi-time
+          KeySchema:
+            - { AttributeName: scope, KeyType: HASH }
+            - { AttributeName: ts_change, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      TimeToLiveSpecification: { AttributeName: ttl_epoch, Enabled: true }
+      SSESpecification: { SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: data }
+        - { Key: classification, Value: tenant-confidential }
+
+  # ---------- guard (budget, dedupe, rate, concurrency, breakers, revocation flags) ----------
+  GuardTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "sre2-${Env}-guard"
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification: { AttributeName: ttl_epoch, Enabled: true }
+      SSESpecification: { SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: data }
+        - { Key: classification, Value: operational }
+
+  # ---------- chat ----------
+  ChatTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "sre2-${Env}-chat"
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification: { AttributeName: ttl_epoch, Enabled: true }
+      SSESpecification: { SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: data }
+        - { Key: classification, Value: tenant-confidential }
+
+  # ---------- BFF sessions (server-side, security/03 section 6) ----------
+  SessionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "sre2-${Env}-sessions"
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      AttributeDefinitions: [{ AttributeName: session_id, AttributeType: S }]
+      KeySchema: [{ AttributeName: session_id, KeyType: HASH }]
+      TimeToLiveSpecification: { AttributeName: ttl_epoch, Enabled: true }
+      SSESpecification: { SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: data }
+        - { Key: classification, Value: secret }
+
+  # The checkpoints table is created after spike S8 chooses the checkpointer (schema owned by the library).
+
+  # ---------- buckets ----------
+  DataBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "sre2-${Env}-${AWS::AccountId}-data"
+      VersioningConfiguration: { Status: Enabled }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault: { SSEAlgorithm: "aws:kms", KMSMasterKeyID: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      OwnershipControls: { Rules: [{ ObjectOwnership: BucketOwnerEnforced }] }
+      LifecycleConfiguration:
+        Rules:
+          - { Id: archive-180d, Status: Enabled, Prefix: investigations-archive/, ExpirationInDays: 180 }
+          - { Id: results-365d, Status: Enabled, Prefix: eval/results/, ExpirationInDays: 365 }
+          - { Id: old-versions, Status: Enabled, NoncurrentVersionExpiration: { NoncurrentDays: 30 } }
+          - { Id: abort-mpu, Status: Enabled, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 2 } }
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: data }
+  DataBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DataBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt DataBucket.Arn, !Sub "${DataBucket.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+
+  ArtifactsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "sre2-${Env}-${AWS::AccountId}-artifacts"
+      VersioningConfiguration: { Status: Enabled }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault: { SSEAlgorithm: "aws:kms", KMSMasterKeyID: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      OwnershipControls: { Rules: [{ ObjectOwnership: BucketOwnerEnforced }] }
+      LifecycleConfiguration:
+        Rules:
+          - { Id: checkpoints-30d, Status: Enabled, Prefix: checkpoints/, ExpirationInDays: 30 }
+          - { Id: old-versions, Status: Enabled, NoncurrentVersionExpiration: { NoncurrentDays: 14 } }
+          - { Id: abort-mpu, Status: Enabled, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 2 } }
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: data }
+  ArtifactsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ArtifactsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt ArtifactsBucket.Arn, !Sub "${ArtifactsBucket.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+
+  GroundTruthBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "sre2-${Env}-${AWS::AccountId}-groundtruth"
+      VersioningConfiguration: { Status: Enabled }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault: { SSEAlgorithm: "aws:kms", KMSMasterKeyID: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      OwnershipControls: { Rules: [{ ObjectOwnership: BucketOwnerEnforced }] }
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: data }
+        - { Key: classification, Value: ground-truth }
+  GroundTruthBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref GroundTruthBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt GroundTruthBucket.Arn, !Sub "${GroundTruthBucket.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+          - Sid: OnlyFaultInjectorEvalRunnerAndOwner
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt GroundTruthBucket.Arn, !Sub "${GroundTruthBucket.Arn}/*"]
+            Condition:
+              StringNotLike:
+                "aws:PrincipalArn":
+                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/sre2-${Env}-faults-*"
+                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/sre2-${Env}-evals-*"
+                  - !Ref AdminPrincipalArn
+
+Outputs:
+  TenantsTable: { Value: !Ref TenantsTable, Export: { Name: !Sub "sre2-${Env}-TenantsTable" } }
+  InvestigationsTable: { Value: !Ref InvestigationsTable, Export: { Name: !Sub "sre2-${Env}-InvestigationsTable" } }
+  InvestigationsStreamArn: { Value: !GetAtt InvestigationsTable.StreamArn, Export: { Name: !Sub "sre2-${Env}-InvestigationsStreamArn" } }
+  ChangesTable: { Value: !Ref ChangesTable, Export: { Name: !Sub "sre2-${Env}-ChangesTable" } }
+  GuardTable: { Value: !Ref GuardTable, Export: { Name: !Sub "sre2-${Env}-GuardTable" } }
+  ChatTable: { Value: !Ref ChatTable, Export: { Name: !Sub "sre2-${Env}-ChatTable" } }
+  SessionsTable: { Value: !Ref SessionsTable, Export: { Name: !Sub "sre2-${Env}-SessionsTable" } }
+  DataBucket: { Value: !Ref DataBucket, Export: { Name: !Sub "sre2-${Env}-DataBucket" } }
+  ArtifactsBucket: { Value: !Ref ArtifactsBucket, Export: { Name: !Sub "sre2-${Env}-ArtifactsBucket" } }
+  GroundTruthBucket: { Value: !Ref GroundTruthBucket, Export: { Name: !Sub "sre2-${Env}-GroundTruthBucket" } }

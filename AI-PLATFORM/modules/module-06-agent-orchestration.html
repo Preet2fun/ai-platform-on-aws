@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Module 6 — Agent Orchestration</title>
+<link rel="stylesheet" href="assets/notes.css" />
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc">
+  <div class="crumbs">AI-PLATFORM · Module notes · Orchestration</div>
+  <h1>Module 6 — Agent Orchestration</h1>
+  <div class="sub">What must be true for multi-agent coordination to work reliably over time: durable execution, lifecycle and version management, governance, triggers and concurrency, long-running and human-gated flows, observability and runbooks.</div>
+  <div class="meta">
+    <span><b>Series:</b> AWS Marketplace AI agent learning series</span>
+    <span><b>Scope:</b> use-case-agnostic, AWS services only</span>
+    <span><b>Basis:</b> module diagrams + generic module text</span>
+  </div>
+</header>
+
+<h2>0. Takeaways</h2>
+<ul>
+  <li><b>Coordination</b> answers "what happens next?". <b>Orchestration</b> answers "how do I guarantee the workflow reaches a final state, explain what happened, update agents without breaking running instances, and fit it into existing operations?" It has four parts: coordination, durability, lifecycle, governance.</li>
+  <li>Prototypes never face five production failure modes: <b>transient errors, infrastructure failures, partial completion, long duration, human gates</b>.</li>
+  <li><b>Durable execution</b> persists state at every step and resumes from the last checkpoint. It needs <b>idempotent</b> operations (or idempotency keys) and <b>compensation</b> for partial work.</li>
+  <li>Agents, tools and tool servers are software. <b>Version them semantically</b>, and define "breaking" for an agent as "fails a previously passing evaluation case". Route by alias, roll out by canary, roll back automatically on quality drop.</li>
+  <li><b>Declare dependencies</b> explicitly, keep a compatibility matrix for shared tool servers, test dependents on every dependency change, and protect callers with <b>circuit breakers</b>.</li>
+  <li>Governance is not optional: <b>approval gates</b> that cost no compute while waiting, a complete <b>audit trail</b>, and decoupled <b>enterprise integration</b> through an event bus.</li>
+  <li>Control load at four layers (workflow, agent, tool, model). Use queues, dead-letter queues and backpressure.</li>
+  <li>Observe three layers (workflow, agent, infrastructure), correlate by execution ID, <b>alert on quality, not just availability</b>, and tie every metric to a runbook with a specific query and action.</li>
+</ul>
+
+<h2>1. What orchestration is</h2>
+<div class="flow">
+<svg viewBox="0 0 960 250" width="100%" role="img" aria-label="Four parts of agent orchestration" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="11">
+    <rect x="10" y="10" width="225" height="200" rx="10" fill="#1c2330" stroke="#58a6ff"/><text x="122" y="34" fill="#58a6ff" font-size="14" font-weight="600" text-anchor="middle">Coordination</text>
+    <text x="24" y="62" fill="#e6edf3">Which agent runs next?</text><text x="24" y="88" fill="#e6edf3">How do agents communicate?</text><text x="24" y="114" fill="#e6edf3">How is shared context managed?</text><text x="24" y="170" fill="#9da7b3" font-size="10">Runtime logic (Module 4)</text>
+    <text x="244" y="116" fill="#9da7b3" font-size="22">+</text>
+    <rect x="255" y="10" width="225" height="200" rx="10" fill="#1c2330" stroke="#3fb950"/><text x="367" y="34" fill="#3fb950" font-size="14" font-weight="600" text-anchor="middle">Durability</text>
+    <text x="269" y="62" fill="#e6edf3">Workflow reaches a final state</text><text x="269" y="88" fill="#e6edf3">Survives infrastructure failure</text><text x="269" y="114" fill="#e6edf3">Checkpoints and resume</text><text x="269" y="170" fill="#9da7b3" font-size="10">Persisted state, retries</text>
+    <text x="489" y="116" fill="#9da7b3" font-size="22">+</text>
+    <rect x="500" y="10" width="225" height="200" rx="10" fill="#1c2330" stroke="#ffa657"/><text x="612" y="34" fill="#ffa657" font-size="14" font-weight="600" text-anchor="middle">Lifecycle</text>
+    <text x="514" y="62" fill="#e6edf3">Version and deploy safely</text><text x="514" y="88" fill="#e6edf3">Canary rollout and rollback</text><text x="514" y="114" fill="#e6edf3">Dependency management</text><text x="514" y="170" fill="#9da7b3" font-size="10">Agents, tools, tool servers</text>
+    <text x="734" y="116" fill="#9da7b3" font-size="22">+</text>
+    <rect x="745" y="10" width="205" height="200" rx="10" fill="#1c2330" stroke="#d2a8ff"/><text x="847" y="34" fill="#d2a8ff" font-size="14" font-weight="600" text-anchor="middle">Governance</text>
+    <text x="759" y="62" fill="#e6edf3">Audit trails and compliance</text><text x="759" y="88" fill="#e6edf3">Change management</text><text x="759" y="114" fill="#e6edf3">Enterprise integration</text><text x="759" y="170" fill="#9da7b3" font-size="10">Same rules as any production system</text>
+  </g>
+  <text x="480" y="236" fill="#58a6ff" font-size="13" font-weight="600" text-anchor="middle">= enterprise-grade orchestration</text>
+</svg>
+<div class="fig">Fig 1. Orchestration = coordination + durability + lifecycle + governance.</div>
+</div>
+
+<h2>2. The production gap: five failure modes</h2>
+<div class="flow">
+<svg viewBox="0 0 960 230" width="100%" role="img" aria-label="Five production failure modes" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="11">
+    <rect x="10" y="10" width="180" height="210" rx="10" fill="#1c2330" stroke="#58a6ff"/><text x="100" y="34" fill="#58a6ff" font-size="13" font-weight="600" text-anchor="middle">Transient errors</text><text x="22" y="60" fill="#9da7b3">Model API calls fail, tools</text><text x="22" y="75" fill="#9da7b3">time out, services return 5xx.</text><text x="22" y="110" fill="#3fb950" font-weight="600">Need</text><text x="22" y="127" fill="#e6edf3">Retry with exponential</text><text x="22" y="142" fill="#e6edf3">backoff and jitter</text>
+    <rect x="200" y="10" width="180" height="210" rx="10" fill="#1c2330" stroke="#f85149"/><text x="290" y="34" fill="#f85149" font-size="13" font-weight="600" text-anchor="middle">Infrastructure failures</text><text x="212" y="60" fill="#9da7b3">Function timeouts, OOM kills,</text><text x="212" y="75" fill="#9da7b3">container termination.</text><text x="212" y="110" fill="#3fb950" font-weight="600">Need</text><text x="212" y="127" fill="#e6edf3">A durable layer with a</text><text x="212" y="142" fill="#e6edf3">resume path</text>
+    <rect x="390" y="10" width="180" height="210" rx="10" fill="#1c2330" stroke="#ffa657"/><text x="480" y="34" fill="#ffa657" font-size="13" font-weight="600" text-anchor="middle">Partial completion</text><text x="402" y="60" fill="#9da7b3">Step 8 fails after steps 1 to 7</text><text x="402" y="75" fill="#9da7b3">had side effects.</text><text x="402" y="110" fill="#3fb950" font-weight="600">Need</text><text x="402" y="127" fill="#e6edf3">Idempotency and</text><text x="402" y="142" fill="#e6edf3">compensation</text>
+    <rect x="580" y="10" width="180" height="210" rx="10" fill="#1c2330" stroke="#d2a8ff"/><text x="670" y="34" fill="#d2a8ff" font-size="13" font-weight="600" text-anchor="middle">Long-running duration</text><text x="592" y="60" fill="#9da7b3">Minutes to an hour or more.</text><text x="592" y="75" fill="#9da7b3">Synchronous designs cannot</text><text x="592" y="90" fill="#9da7b3">support this.</text><text x="592" y="110" fill="#3fb950" font-weight="600">Need</text><text x="592" y="127" fill="#e6edf3">Asynchronous execution</text><text x="592" y="142" fill="#e6edf3">with status events</text>
+    <rect x="770" y="10" width="180" height="210" rx="10" fill="#1c2330" stroke="#3fb950"/><text x="860" y="34" fill="#3fb950" font-size="13" font-weight="600" text-anchor="middle">Human gates</text><text x="782" y="60" fill="#9da7b3">Approval required before</text><text x="782" y="75" fill="#9da7b3">proceeding; pause for hours</text><text x="782" y="90" fill="#9da7b3">or days.</text><text x="782" y="110" fill="#3fb950" font-weight="600">Need</text><text x="782" y="127" fill="#e6edf3">Pause and resume with no</text><text x="782" y="142" fill="#e6edf3">compute held</text>
+  </g>
+</svg>
+<div class="fig">Fig 2. What production adds that prototypes never address.</div>
+</div>
+<p>Enterprise compliance adds two more requirements the orchestration layer must satisfy, not leave as an afterthought: a complete, tamper-evident <b>audit trail</b> (who or what ran each step, inputs, outputs, time), and <b>change management</b> (a change record, approval and rollback plan for deploying a new agent version, because agent systems are software).</p>
+
+<h2>3. The six operation layers</h2>
+<div class="flow">
+<svg viewBox="0 0 960 480" width="100%" role="img" aria-label="Six operation layers of enterprise orchestration" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="11">
+    <rect x="10" y="10" width="940" height="62" rx="8" fill="#16283a" stroke="#58a6ff"/><text x="22" y="28" fill="#58a6ff" font-weight="600">TRIGGER LAYER</text>
+    <rect x="22" y="36" width="170" height="28" rx="5" fill="#1c2330" stroke="#30363d"/><text x="107" y="55" fill="#e6edf3" text-anchor="middle">User request</text>
+    <rect x="202" y="36" width="170" height="28" rx="5" fill="#1c2330" stroke="#30363d"/><text x="287" y="55" fill="#e6edf3" text-anchor="middle">Event bus events</text>
+    <rect x="382" y="36" width="170" height="28" rx="5" fill="#1c2330" stroke="#30363d"/><text x="467" y="55" fill="#e6edf3" text-anchor="middle">Scheduler (cron, rate)</text>
+    <rect x="562" y="36" width="170" height="28" rx="5" fill="#1c2330" stroke="#30363d"/><text x="647" y="55" fill="#e6edf3" text-anchor="middle">Message queue</text>
+    <rect x="742" y="36" width="196" height="28" rx="5" fill="#1c2330" stroke="#30363d"/><text x="840" y="55" fill="#e6edf3" text-anchor="middle">Upstream agent signal</text>
+    <rect x="10" y="82" width="940" height="76" rx="8" fill="#1d2a1a" stroke="#3fb950"/><text x="22" y="100" fill="#3fb950" font-weight="600">ORCHESTRATION ENGINE</text>
+    <rect x="22" y="108" width="916" height="42" rx="5" fill="#1c2330" stroke="#30363d"/><text x="480" y="126" fill="#e6edf3" text-anchor="middle" font-weight="600">Managed workflow service (state machines)</text><text x="480" y="142" fill="#9da7b3" font-size="10" text-anchor="middle">durable state, retries with backoff, error handling and compensation, parallel fan-out with concurrency limits, callbacks for approvals, execution history for audit</text>
+    <rect x="10" y="168" width="940" height="76" rx="8" fill="#2a1a1a" stroke="#f85149"/><text x="22" y="186" fill="#f85149" font-weight="600">AGENT EXECUTION LAYER</text>
+    <rect x="22" y="194" width="220" height="42" rx="5" fill="#1c2330" stroke="#30363d"/><text x="132" y="212" fill="#e6edf3" text-anchor="middle">Agent runtime</text><text x="132" y="227" fill="#9da7b3" font-size="10" text-anchor="middle">supervisor and sub-agents</text>
+    <rect x="252" y="194" width="220" height="42" rx="5" fill="#1c2330" stroke="#30363d"/><text x="362" y="212" fill="#e6edf3" text-anchor="middle">Managed multi-agent service</text><text x="362" y="227" fill="#9da7b3" font-size="10" text-anchor="middle">supervisor mode (optional)</text>
+    <rect x="482" y="194" width="220" height="42" rx="5" fill="#1c2330" stroke="#30363d"/><text x="592" y="212" fill="#e6edf3" text-anchor="middle">Function executors</text><text x="592" y="227" fill="#9da7b3" font-size="10" text-anchor="middle">skill dispatch, tool-server handlers</text>
+    <rect x="712" y="194" width="226" height="42" rx="5" fill="#1c2330" stroke="#30363d"/><text x="825" y="212" fill="#e6edf3" text-anchor="middle">Human-in-the-loop gates</text><text x="825" y="227" fill="#9da7b3" font-size="10" text-anchor="middle">task tokens, approval workflows</text>
+    <rect x="10" y="254" width="460" height="76" rx="8" fill="#241a33" stroke="#d2a8ff"/><text x="22" y="272" fill="#d2a8ff" font-weight="600">STATE PLANE</text>
+    <rect x="22" y="280" width="215" height="42" rx="5" fill="#1c2330" stroke="#30363d"/><text x="130" y="298" fill="#e6edf3" text-anchor="middle">Key-value database</text><text x="130" y="313" fill="#9da7b3" font-size="10" text-anchor="middle">workflow state, task records</text>
+    <rect x="245" y="280" width="215" height="42" rx="5" fill="#1c2330" stroke="#30363d"/><text x="352" y="298" fill="#e6edf3" text-anchor="middle">Cache and object storage</text><text x="352" y="313" fill="#9da7b3" font-size="10" text-anchor="middle">session cache, artifacts</text>
+    <rect x="480" y="254" width="470" height="76" rx="8" fill="#16283a" stroke="#58a6ff"/><text x="492" y="272" fill="#58a6ff" font-weight="600">OBSERVABILITY PLANE</text>
+    <rect x="492" y="280" width="446" height="42" rx="5" fill="#1c2330" stroke="#30363d"/><text x="715" y="298" fill="#e6edf3" text-anchor="middle">Logs, metrics, traces, alarms</text><text x="715" y="313" fill="#9da7b3" font-size="10" text-anchor="middle">workflow, agent and infrastructure layers; model and cost tracking</text>
+    <rect x="10" y="340" width="940" height="76" rx="8" fill="#22262c" stroke="#9da7b3"/><text x="22" y="358" fill="#9da7b3" font-weight="600">ENTERPRISE INTEGRATION LAYER</text>
+    <rect x="22" y="366" width="220" height="42" rx="5" fill="#1c2330" stroke="#30363d"/><text x="132" y="384" fill="#e6edf3" text-anchor="middle">Service management and</text><text x="132" y="399" fill="#e6edf3" text-anchor="middle">ticketing systems</text>
+    <rect x="252" y="366" width="220" height="42" rx="5" fill="#1c2330" stroke="#30363d"/><text x="362" y="384" fill="#e6edf3" text-anchor="middle">Audit and compliance</text><text x="362" y="399" fill="#9da7b3" font-size="10" text-anchor="middle">tamper-evident record</text>
+    <rect x="482" y="366" width="220" height="42" rx="5" fill="#1c2330" stroke="#30363d"/><text x="592" y="384" fill="#e6edf3" text-anchor="middle">Change management</text><text x="592" y="399" fill="#9da7b3" font-size="10" text-anchor="middle">SLA and SLO tracking</text>
+    <rect x="712" y="366" width="226" height="42" rx="5" fill="#1c2330" stroke="#30363d"/><text x="825" y="384" fill="#e6edf3" text-anchor="middle">Event bus and queue</text><text x="825" y="399" fill="#9da7b3" font-size="10" text-anchor="middle">decoupled integrations</text>
+    <text x="480" y="448" fill="#9da7b3" text-anchor="middle">Triggers start workflows; the engine makes them durable; agents do the work; state and observability support them; integration connects to the enterprise.</text>
+  </g>
+</svg>
+<div class="fig">Fig 3. Six operational layers from trigger to enterprise integration (generalized; no specific third-party engines).</div>
+</div>
+
+<h2>4. Durable execution</h2>
+<div class="flow">
+<svg viewBox="0 0 960 330" width="100%" role="img" aria-label="Durable execution with checkpoints versus without" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="f4" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#9da7b3"/></marker></defs>
+  <g font-size="11">
+    <text x="10" y="22" fill="#f85149" font-weight="600" font-size="13">WITHOUT durable execution</text>
+    <rect x="10" y="32" width="90" height="38" rx="5" fill="#1c2330" stroke="#30363d"/><text x="55" y="56" fill="#e6edf3" text-anchor="middle">Step 1</text>
+    <rect x="130" y="32" width="90" height="38" rx="5" fill="#1c2330" stroke="#30363d"/><text x="175" y="56" fill="#e6edf3" text-anchor="middle">Step 2</text>
+    <rect x="250" y="32" width="90" height="38" rx="5" fill="#1c2330" stroke="#30363d"/><text x="295" y="56" fill="#e6edf3" text-anchor="middle">Step 3</text>
+    <rect x="370" y="32" width="90" height="38" rx="5" fill="#3b1c1c" stroke="#f85149"/><text x="415" y="56" fill="#f85149" text-anchor="middle">CRASH</text>
+    <g stroke="#9da7b3" stroke-width="2"><line x1="100" y1="51" x2="128" y2="51" marker-end="url(#f4)"/><line x1="220" y1="51" x2="248" y2="51" marker-end="url(#f4)"/><line x1="340" y1="51" x2="368" y2="51" marker-end="url(#f4)"/></g>
+    <text x="10" y="92" fill="#9da7b3">Restart from step 1: all work repeated, side effects doubled.</text>
+    <text x="10" y="132" fill="#3fb950" font-weight="600" font-size="13">WITH durable execution</text>
+    <rect x="10" y="142" width="70" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="45" y="165" fill="#e6edf3" text-anchor="middle">Step 1</text>
+    <rect x="95" y="142" width="78" height="36" rx="5" fill="#1d2a1a" stroke="#3fb950"/><text x="134" y="165" fill="#3fb950" text-anchor="middle">Checkpoint</text>
+    <rect x="188" y="142" width="70" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="223" y="165" fill="#e6edf3" text-anchor="middle">Step 2</text>
+    <rect x="273" y="142" width="78" height="36" rx="5" fill="#1d2a1a" stroke="#3fb950"/><text x="312" y="165" fill="#3fb950" text-anchor="middle">Checkpoint</text>
+    <rect x="366" y="142" width="70" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="401" y="165" fill="#e6edf3" text-anchor="middle">Step 3</text>
+    <rect x="451" y="142" width="70" height="36" rx="5" fill="#3b1c1c" stroke="#f85149"/><text x="486" y="165" fill="#f85149" text-anchor="middle">CRASH</text>
+    <rect x="536" y="142" width="70" height="36" rx="5" fill="#241a33" stroke="#d2a8ff"/><text x="571" y="165" fill="#d2a8ff" text-anchor="middle">Resume</text>
+    <rect x="621" y="142" width="70" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="656" y="165" fill="#e6edf3" text-anchor="middle">Step 4</text>
+    <rect x="706" y="142" width="70" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="741" y="165" fill="#e6edf3" text-anchor="middle">Step 5</text>
+    <rect x="791" y="142" width="70" height="36" rx="5" fill="#1d2a1a" stroke="#3fb950"/><text x="826" y="165" fill="#3fb950" text-anchor="middle">Done</text>
+    <g stroke="#9da7b3" stroke-width="2"><line x1="80" y1="160" x2="93" y2="160" marker-end="url(#f4)"/><line x1="173" y1="160" x2="186" y2="160" marker-end="url(#f4)"/><line x1="258" y1="160" x2="271" y2="160" marker-end="url(#f4)"/><line x1="351" y1="160" x2="364" y2="160" marker-end="url(#f4)"/><line x1="436" y1="160" x2="449" y2="160" marker-end="url(#f4)"/><line x1="521" y1="160" x2="534" y2="160" marker-end="url(#f4)"/><line x1="606" y1="160" x2="619" y2="160" marker-end="url(#f4)"/><line x1="691" y1="160" x2="704" y2="160" marker-end="url(#f4)"/><line x1="776" y1="160" x2="789" y2="160" marker-end="url(#f4)"/></g>
+    <text x="10" y="198" fill="#9da7b3">Resumes from the last checkpoint: no repeated work, no duplicated side effects.</text>
+    <text x="10" y="236" fill="#ffa657" font-weight="600" font-size="13">LONG-RUNNING WORKFLOW with a human gate (generic)</text>
+    <rect x="10" y="246" width="140" height="44" rx="5" fill="#16283a" stroke="#58a6ff"/><text x="80" y="266" fill="#e6edf3" text-anchor="middle">Analyze</text><text x="80" y="281" fill="#9da7b3" font-size="10" text-anchor="middle">minutes</text>
+    <rect x="175" y="246" width="140" height="44" rx="5" fill="#16283a" stroke="#58a6ff"/><text x="245" y="266" fill="#e6edf3" text-anchor="middle">Generate</text><text x="245" y="281" fill="#9da7b3" font-size="10" text-anchor="middle">minutes</text>
+    <rect x="340" y="246" width="160" height="44" rx="5" fill="#3a2a10" stroke="#ffa657"/><text x="420" y="266" fill="#ffa657" text-anchor="middle">Human approval</text><text x="420" y="281" fill="#9da7b3" font-size="10" text-anchor="middle">task token, async wait</text>
+    <rect x="525" y="246" width="140" height="44" rx="5" fill="#16283a" stroke="#58a6ff"/><text x="595" y="266" fill="#e6edf3" text-anchor="middle">Execute</text><text x="595" y="281" fill="#9da7b3" font-size="10" text-anchor="middle">longest step</text>
+    <rect x="690" y="246" width="140" height="44" rx="5" fill="#16283a" stroke="#58a6ff"/><text x="760" y="266" fill="#e6edf3" text-anchor="middle">Verify</text><text x="760" y="281" fill="#9da7b3" font-size="10" text-anchor="middle">minutes</text>
+    <rect x="855" y="246" width="95" height="44" rx="5" fill="#1d2a1a" stroke="#3fb950"/><text x="902" y="272" fill="#3fb950" text-anchor="middle">Complete</text>
+    <g stroke="#9da7b3" stroke-width="2"><line x1="150" y1="268" x2="173" y2="268" marker-end="url(#f4)"/><line x1="315" y1="268" x2="338" y2="268" marker-end="url(#f4)"/><line x1="500" y1="268" x2="523" y2="268" marker-end="url(#f4)"/><line x1="665" y1="268" x2="688" y2="268" marker-end="url(#f4)"/><line x1="830" y1="268" x2="853" y2="268" marker-end="url(#f4)"/></g>
+    <text x="10" y="318" fill="#9da7b3">Also shown in the module: simple happy path, and transient failure with retry (step fails twice with timeout, succeeds on the third attempt).</text>
+  </g>
+</svg>
+<div class="fig">Fig 4. Durable execution resumes from checkpoints; long-running flows pause at gates without holding compute.</div>
+</div>
+<table>
+  <tr><th>Property</th><th>What it gives you</th></tr>
+  <tr><td>Persist state at every step</td><td>Nothing is lost when a process dies</td></tr>
+  <tr><td>Resume from the last checkpoint</td><td>No repeated model calls, tool calls or side effects</td></tr>
+  <tr><td>Configurable retry policies, exponential backoff with jitter</td><td>Transient errors do not permanently fail a workflow; policies set per step</td></tr>
+  <tr><td>Compensation for partial work</td><td>A failure at step 8 can undo or neutralize steps 1 to 7</td></tr>
+  <tr><td>Human approval gates and long-running support</td><td>Workflows pause for hours or days</td></tr>
+</table>
+<ul>
+  <li><b>Workflow service choice (module, AWS).</b> A managed state-machine service is the AWS-native durable execution layer. <b>Standard</b> workflows give exactly-once execution semantics and up to one year duration, so they suit agent orchestration. <b>Express</b> workflows suit high-throughput, short-duration flows.</li>
+  <li><b>Useful per-state features:</b> per-state retry with backoff and jitter, parallel fan-out with a concurrency cap, callbacks for approvals, catch blocks that route to a compensating path.</li>
+  <li><b>Idempotency.</b> Retries repeat operations, so each non-idempotent operation needs an <b>idempotency key</b> (derived from execution ID plus step number; the tool stores the key and result and returns the stored result on repeats). Where an action cannot be made idempotent, add a <b>compensation</b> step.</li>
+  <li><b>Agent-level checkpointing.</b> Inside one agent's loop, a graph checkpointer (Module 2) gives the same resume property for that agent's own state.</li>
+</ul>
+
+<h2>5. Lifecycle management</h2>
+<div class="flow">
+<svg viewBox="0 0 960 380" width="100%" role="img" aria-label="Development staging production promotion and tool server compatibility" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="f5" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <g font-size="11">
+    <rect x="10" y="10" width="200" height="360" rx="10" fill="#22262c" stroke="#9da7b3"/><text x="110" y="32" fill="#e6edf3" font-size="13" font-weight="600" text-anchor="middle">Development</text>
+    <rect x="22" y="46" width="176" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="110" y="68" fill="#e6edf3" text-anchor="middle">Author agent</text>
+    <rect x="22" y="92" width="176" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="110" y="114" fill="#e6edf3" text-anchor="middle">Define tool schema</text>
+    <rect x="22" y="138" width="176" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="110" y="160" fill="#e6edf3" text-anchor="middle">Unit tests</text>
+    <rect x="22" y="184" width="176" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="110" y="206" fill="#e6edf3" text-anchor="middle">Local evaluation dataset</text>
+    <line x1="210" y1="190" x2="228" y2="190" stroke="#58a6ff" stroke-width="2" marker-end="url(#f5)"/>
+    <rect x="230" y="10" width="200" height="360" rx="10" fill="#16283a" stroke="#58a6ff"/><text x="330" y="32" fill="#58a6ff" font-size="13" font-weight="600" text-anchor="middle">Staging</text>
+    <rect x="242" y="46" width="176" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="330" y="68" fill="#e6edf3" text-anchor="middle">Integration tests</text>
+    <rect x="242" y="92" width="176" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="330" y="114" fill="#e6edf3" text-anchor="middle">Full evaluation suite</text>
+    <rect x="242" y="138" width="176" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="330" y="160" fill="#e6edf3" text-anchor="middle">End-to-end workflow test</text>
+    <rect x="242" y="184" width="176" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="330" y="206" fill="#e6edf3" text-anchor="middle">Quality gate check</text>
+    <rect x="242" y="230" width="176" height="44" rx="5" fill="#3a2a10" stroke="#ffa657"/><text x="330" y="249" fill="#ffa657" text-anchor="middle" font-weight="600">Quality gate</text><text x="330" y="265" fill="#9da7b3" font-size="10" text-anchor="middle">at or above threshold: promote</text>
+    <line x1="430" y1="190" x2="448" y2="190" stroke="#58a6ff" stroke-width="2" marker-end="url(#f5)"/>
+    <rect x="450" y="10" width="200" height="360" rx="10" fill="#1d2a1a" stroke="#3fb950"/><text x="550" y="32" fill="#3fb950" font-size="13" font-weight="600" text-anchor="middle">Production</text>
+    <rect x="462" y="46" width="176" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="550" y="68" fill="#e6edf3" text-anchor="middle">Blue-green deploy</text>
+    <rect x="462" y="92" width="176" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="550" y="114" fill="#e6edf3" text-anchor="middle">Canary traffic shift</text>
+    <rect x="462" y="138" width="176" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="550" y="160" fill="#e6edf3" text-anchor="middle">Online evaluation</text>
+    <rect x="462" y="184" width="176" height="36" rx="5" fill="#1c2330" stroke="#30363d"/><text x="550" y="206" fill="#e6edf3" text-anchor="middle">Live quality monitor</text>
+    <rect x="462" y="230" width="176" height="44" rx="5" fill="#3a2a10" stroke="#ffa657"/><text x="550" y="249" fill="#ffa657" text-anchor="middle" font-weight="600">Auto-rollback</text><text x="550" y="265" fill="#9da7b3" font-size="10" text-anchor="middle">quality drop: revert</text>
+    <path d="M330 274 C330 330 110 330 110 222" fill="none" stroke="#ffa657" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#f5)"/><text x="220" y="344" fill="#9da7b3" font-size="10" text-anchor="middle">fail: back to development</text>
+    <rect x="670" y="10" width="280" height="360" rx="10" fill="#241a33" stroke="#d2a8ff"/><text x="810" y="32" fill="#d2a8ff" font-size="13" font-weight="600" text-anchor="middle">Tool server lifecycle</text>
+    <text x="810" y="56" fill="#e6edf3" text-anchor="middle" font-weight="600">Version compatibility matrix</text>
+    <rect x="684" y="66" width="252" height="26" rx="4" fill="#1c2330"/><text x="696" y="83" fill="#9da7b3">Tool server version</text><text x="830" y="83" fill="#9da7b3">Compatible agents</text>
+    <rect x="684" y="96" width="252" height="26" rx="4" fill="#161b22"/><text x="696" y="113" fill="#e6edf3">v1.2</text><text x="830" y="113" fill="#e6edf3">2.0 to 2.4</text>
+    <rect x="684" y="126" width="252" height="26" rx="4" fill="#1c2330"/><text x="696" y="143" fill="#e6edf3">v1.3 (breaking)</text><text x="830" y="143" fill="#e6edf3">2.5 or later</text>
+    <rect x="684" y="156" width="252" height="26" rx="4" fill="#161b22"/><text x="696" y="173" fill="#e6edf3">v2.0 (schema change)</text><text x="830" y="173" fill="#e6edf3">3.0 or later</text>
+    <text x="810" y="214" fill="#e6edf3" text-anchor="middle" font-weight="600">Canary migration</text>
+    <rect x="690" y="226" width="100" height="40" rx="5" fill="#161b22" stroke="#9da7b3"/><text x="740" y="244" fill="#e6edf3" text-anchor="middle">Old version</text><text x="740" y="259" fill="#9da7b3" font-size="10" text-anchor="middle">80% of traffic</text>
+    <rect x="830" y="226" width="100" height="40" rx="5" fill="#161b22" stroke="#d2a8ff"/><text x="880" y="244" fill="#e6edf3" text-anchor="middle">New version</text><text x="880" y="259" fill="#9da7b3" font-size="10" text-anchor="middle">20% of traffic</text>
+    <rect x="750" y="296" width="120" height="36" rx="5" fill="#3a2a10" stroke="#ffa657"/><text x="810" y="318" fill="#ffa657" text-anchor="middle">Router</text>
+    <g stroke="#9da7b3" stroke-width="2" stroke-dasharray="4 3"><line x1="780" y1="296" x2="745" y2="268"/><line x1="840" y1="296" x2="875" y2="268"/></g>
+  </g>
+</svg>
+<div class="fig">Fig 5. Promotion through environments with a quality gate, canary rollout with auto-rollback, and a compatibility matrix for shared tool servers. Version numbers are illustrative.</div>
+</div>
+<table>
+  <tr><th>Practice</th><th>Rule</th></tr>
+  <tr><td>Semantic versioning (MAJOR.MINOR.PATCH)</td><td>For tool schemas, a breaking change is any change that makes a previously valid call fail or breaks a consumer of the output (a new required field is breaking; a new optional field is not). For agents, <b>a breaking change is one that fails evaluation cases the previous version passed, or changes an output structure that consumers rely on</b>. The evaluation suite (Module 3) is the gatekeeper: an update that passes every case is non-breaking, whatever changed inside.</td></tr>
+  <tr><td>Aliases</td><td>Callers reference an agent by <b>alias</b>, never by version. Repointing the alias promotes or rolls back without changing callers. A fixed alias gives deterministic behavior; a canary alias splits traffic by percentage (for example 10%) to compare quality against the stable version.</td></tr>
+  <tr><td>Progressive delivery</td><td>Alias routing plus continuous online evaluation lets a new version earn full traffic by matching or beating its predecessor. Roll back automatically on a quality drop.</td></tr>
+  <tr><td>Shared tool servers</td><td>Keep an explicit <b>compatibility matrix</b>. Deploy old and new versions side by side and route each agent by its declared min and max compatible version range (function versions and aliases support this pattern).</td></tr>
+  <tr><td>Explicit dependency declaration</td><td>Each agent carries a structured file listing the tool servers it needs (with version ranges), the state stores it reads and writes, and the agents it may call. The orchestration layer checks that all are available before starting, and deployment tooling installs the right versions.</td></tr>
+  <tr><td>Test against dependency updates</td><td>When a shared tool server changes, deploy it to staging, run every dependent agent's evaluation suite in parallel (fan-out), and gate promotion on all suites passing, automated in a pipeline.</td></tr>
+  <tr><td>Circuit breakers</td><td>Wrap each dependency call, track the error rate over a rolling window (for example 50% over 60 seconds), open the circuit to reject calls immediately, then probe in a half-open state after a recovery time. Keep the circuit state in a key-value table, or a cache for sub-millisecond checks on the hot path.</td></tr>
+</table>
+<div class="callout warn">
+  <span class="label">Verify before relying</span>
+  The module describes managed agent aliases and canary routing in AgentCore. Confirm the exact current capability, naming and limits in AWS documentation before designing around them; the principle (alias-based routing plus canary plus automatic rollback on quality) holds either way.
+</div>
+
+<h2>6. Governance and enterprise alignment</h2>
+<ul>
+  <li><b>Approval gates.</b> Use a callback (task token) pattern: the workflow pauses and emits a unique token plus the review context to a notification channel. No compute runs while waiting. The reviewer's decision calls the success or failure API with the token and the workflow resumes immediately. The pause can last minutes to days, is durable, and shows as a running execution awaiting callback, so operations teams see pending approvals.</li>
+  <li><b>Audit trail must record:</b> who or what initiated the workflow; the <b>version of every agent</b> that took part; inputs and outputs of every step; approval decisions; timestamps of every state transition; errors and how they were handled. The workflow service's execution history provides most of this automatically. Agent-level traces add each model call, tool call and token use. Correlate the two with the <b>execution ID as a shared key</b>, giving an audit chain from top-level invocation to individual model call.</li>
+  <li><b>Enterprise integration.</b> Emit structured events at key milestones to an event bus. Downstream systems (ticketing, notification, reporting) subscribe, so replacing one only changes a bus target, never the workflow code. The inverse also holds: enterprise events can trigger workflows.</li>
+  <li><b>Change management.</b> Agent versions go through the same change record, approval and rollback plan as any production release; lifecycle practices (Section 5) are where this is enforced.</li>
+</ul>
+
+<h2>7. Triggers, scheduling, concurrency and backpressure</h2>
+<table>
+  <tr><th>Concern</th><th>Pattern (AWS services named in the module)</th></tr>
+  <tr><td>Scheduled workflows</td><td>A managed scheduler (cron and rate expressions, flexible time window, at-least-once delivery) starts a standard workflow execution, passing a timestamp and parameters. Alarm on failed scheduled runs. To avoid overlap, write an "in progress" record at start and delete it at end; a new run that finds the record exits (a distributed mutex).</td></tr>
+  <tr><td>Event-driven workflows</td><td>Producers publish structured events to an event bus; rules match on source, type and fields and route to workflows, queues or functions. Register event schemas. Producers know nothing about agents.</td></tr>
+  <tr><td>Spikes</td><td>Put a <b>queue</b> between the bus and the workflow: a function polls the queue and starts executions at a controlled rate. Visibility timeout and a <b>dead-letter queue</b> keep poison events from blocking the rest; alarm on dead-letter depth.</td></tr>
+  <tr><td>Concurrency, four layers</td><td><b>Workflow:</b> limit running instances (for example an atomic counter in a database as a semaphore). <b>Agent:</b> reserved concurrency per function. <b>Tool:</b> rate-limit calls to external APIs. <b>Model:</b> manage token throughput. Fan-out states get a maximum concurrency so a large input cannot spawn thousands of parallel agent calls.</td></tr>
+  <tr><td>Backpressure</td><td>Monitor queue depth; above a threshold, alarm and have the event source slow or pause.</td></tr>
+  <tr><td>Latency of background work</td><td>Pre-warmed capacity is for user-facing latency; background and scheduled agent functions do not need it.</td></tr>
+</table>
+
+<h2>8. Long-running workflows</h2>
+<ul>
+  <li><b>Characteristics:</b> exceeds what a synchronous call supports (over about 30 seconds, often minutes to hours), produces intermediate results worth persisting even if the run does not finish, may need human decisions.</li>
+  <li><b>Push progress, do not poll.</b> Publish status events (execution ID, current stage, percent estimate, human-readable description) to the event bus; a subscriber writes them to a status table keyed by execution ID so any dashboard or system can read current state.</li>
+  <li><b>Persist intermediate results</b> as artifacts referenced from the state record (Module 4).</li>
+  <li><b>Time limits:</b> set a maximum execution time and step limits from day one (Module 4 failure mode: orchestration loops).</li>
+</ul>
+
+<h2>9. Observability and runbooks</h2>
+<div class="flow">
+<svg viewBox="0 0 960 230" width="100%" role="img" aria-label="Three observability layers with trace correlation" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="11">
+    <rect x="10" y="10" width="600" height="66" rx="10" fill="#1c2330" stroke="#58a6ff"/><text x="24" y="32" fill="#58a6ff" font-size="13" font-weight="600">Workflow layer</text><text x="24" y="52" fill="#9da7b3">Execution history, state transitions, duration, success and failure rates.</text><text x="24" y="66" fill="#9da7b3" font-size="10">Workflow service metrics and console, alarms.</text>
+    <rect x="10" y="84" width="600" height="66" rx="10" fill="#1c2330" stroke="#3fb950"/><text x="24" y="106" fill="#3fb950" font-size="13" font-weight="600">Agent layer</text><text x="24" y="126" fill="#9da7b3">Model calls, tool invocations, task completion rate, token consumption.</text><text x="24" y="140" fill="#9da7b3" font-size="10">Agent traces and online evaluation results.</text>
+    <rect x="10" y="158" width="600" height="62" rx="10" fill="#1c2330" stroke="#ffa657"/><text x="24" y="180" fill="#ffa657" font-size="13" font-weight="600">Infrastructure layer</text><text x="24" y="200" fill="#9da7b3">Function metrics, API latency, error rates, memory use, cold starts.</text><text x="24" y="214" fill="#9da7b3" font-size="10">Metrics and distributed tracing.</text>
+    <rect x="630" y="10" width="320" height="130" rx="10" fill="#1c2330" stroke="#d2a8ff"/><text x="646" y="32" fill="#d2a8ff" font-size="13" font-weight="600">Trace correlation</text><text x="646" y="54" fill="#e6edf3">Pass the workflow execution ID as a</text><text x="646" y="69" fill="#e6edf3">trace tag to every agent invocation.</text><text x="646" y="94" fill="#9da7b3">Drill down from a failed workflow to the</text><text x="646" y="109" fill="#9da7b3">specific model call that produced a</text><text x="646" y="124" fill="#9da7b3">wrong output.</text>
+    <rect x="630" y="150" width="320" height="70" rx="10" fill="#16283a" stroke="#58a6ff"/><text x="790" y="178" fill="#58a6ff" font-size="14" font-weight="700" text-anchor="middle">Alert on quality,</text><text x="790" y="200" fill="#58a6ff" font-size="14" font-weight="700" text-anchor="middle">not just availability</text>
+  </g>
+</svg>
+<div class="fig">Fig 6. Three observability layers joined by the execution ID.</div>
+</div>
+<p><b>Every metric connects to a runbook:</b> a specific query and a specific action. Thresholds below are the module's examples; set yours from your own baseline.</p>
+<table>
+  <tr><th>Metric</th><th>Source</th><th>Example alarm threshold</th><th>Response</th></tr>
+  <tr><td>Executions failed rate</td><td>Workflow service metrics</td><td>&gt; 2% over 5 minutes</td><td>Page on-call; check execution history</td></tr>
+  <tr><td>p95 execution duration</td><td>Workflow service metrics</td><td>&gt; 1.5× baseline</td><td>Alert; find the slow state with the trace service map</td></tr>
+  <tr><td>Task completion rate</td><td>Online evaluation</td><td>&lt; 95% sustained 15 minutes</td><td>Compare traces; consider rollback</td></tr>
+  <tr><td>Dead-letter queue depth</td><td>Queue metrics</td><td>&gt; 0 messages</td><td>Inspect the queue; identify the failure pattern</td></tr>
+  <tr><td>Model API error rate</td><td>Function metrics</td><td>&gt; 5% over 2 minutes</td><td>Check model service health; activate the fallback model</td></tr>
+  <tr><td>Tool server error rate</td><td>Function metrics</td><td>&gt; 10% over 2 minutes</td><td>Trip the circuit breaker; alert the owning team</td></tr>
+</table>
+<p>The most important runbooks cover: elevated workflow failure rate, workflow latency degradation, model API degradation, tool server failure, dead-letter queue growth, and quality regression after a deployment. Runbooks must be specific enough to act on (exact metric, exact query, exact action) without being so prescriptive that they fail when reality differs slightly.</p>
+
+<h2>10. Well-Architected lens on this module</h2>
+<table>
+  <tr><th>Pillar</th><th>Implication from this module</th></tr>
+  <tr><td>Security</td><td>Approval gates for sensitive steps; tamper-evident audit trail with agent versions and decisions; least-privilege per executor; no raw credentials in workflow payloads (Module 4); change records for releases.</td></tr>
+  <tr><td>Reliability</td><td>Durable execution, retries with backoff and jitter, idempotency keys, compensation, circuit breakers, dead-letter queues, concurrency limits, maximum execution time, quality-gated rollout with automatic rollback.</td></tr>
+  <tr><td>Operational Excellence</td><td>Semantic versioning, aliases, dependency declarations and compatibility matrices; three-layer observability joined by execution ID; metrics tied to runbooks; event-bus integration; documented change management.</td></tr>
+  <tr><td>Performance Efficiency</td><td>Parallel fan-out with caps; queue-based buffering; pre-warmed capacity only where users wait; push-based progress instead of polling.</td></tr>
+  <tr><td>Cost Optimization</td><td>Approval waits and long pauses consume no compute; concurrency and token throughput limits prevent runaway spend; resume instead of restarting repeats no paid model calls.</td></tr>
+  <tr><td>Sustainability</td><td>Not addressed by this module.</td></tr>
+</table>
+
+<h2>11. Design checklist (distilled)</h2>
+<ul class="checks">
+  <li>Orchestration scoped as four parts: coordination, durability, lifecycle, governance, each with an owner.</li>
+  <li>All five production failure modes have a designed answer (retry, resume, compensation, async execution, approval gates).</li>
+  <li>A durable workflow layer holds state; every non-idempotent operation has an idempotency key or a compensation step.</li>
+  <li>Retry policy per step with exponential backoff and jitter; maximum execution time and step limits set from day one.</li>
+  <li>Agents, tool schemas and tool servers use semantic versioning; "breaking" for agents is defined by the evaluation suite.</li>
+  <li>Callers use aliases; canary rollout and automatic rollback on quality drop are configured.</li>
+  <li>Each agent has a dependency declaration; a compatibility matrix exists for shared tool servers; dependents are tested on every dependency change.</li>
+  <li>Circuit breakers wrap each dependency, with state in a table or cache.</li>
+  <li>Approval gates use a callback token and consume no compute while waiting.</li>
+  <li>Audit trail records initiator, agent versions, step inputs and outputs, decisions, timestamps and errors, joined to agent traces by execution ID.</li>
+  <li>Enterprise integrations go through an event bus; triggers go through scheduler, bus and queue with dead-letter queues and overlap protection.</li>
+  <li>Concurrency is limited at workflow, agent, tool and model layers; queue depth drives backpressure.</li>
+  <li>Three-layer observability with execution ID correlation; alerts on quality as well as availability; every alarm maps to a runbook entry.</li>
+</ul>
+
+<h2>12. Sources</h2>
+<ul>
+  <li>AWS Marketplace, AI agent learning series, Module 6: <i>Agent orchestration</i>. <code>https://aws.amazon.com/marketplace/build-learn/ai-agent-learning-series/agent-orchestration</code></li>
+  <li>Figures 1 to 6 are redrawn or derived from the module diagrams; wording is paraphrased. Intentionally omitted: third-party workflow engines, observability products and enterprise tools that appear in the module's examples, and its running platform example, because these notes keep AWS services and generic practice only. Numeric thresholds (2%, 1.5×, 95%, 5%, 10%, 80/20 canary, 50% breaker) and version numbers are the module's illustrations. Service capabilities named here should be confirmed against current AWS documentation.</li>
+</ul>
+
+<div class="nav">
+  <span><a href="module-05-domain-specific-agents.html">← Module 5</a> · <a href="README.md">Modules index</a></span>
+  <span>Next: Module 7, Agent memory systems</span>
+</div>
+
+<footer class="doc">
+  AI-PLATFORM · Module notes · Module 6 of 14. Generic guidance; no use-case-specific content.
+</footer>
+
+</div>
+</body>
+</html>

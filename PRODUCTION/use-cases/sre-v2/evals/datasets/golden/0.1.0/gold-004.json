@@ -1,0 +1,39 @@
+{
+ "case_id": "gold-004",
+ "dataset": "golden",
+ "dataset_version": "0.1.0",
+ "tenant_id": "tenant-a",
+ "mode": "live",
+ "ground_truth_ref": "s3://<ground-truth-bucket>/manifests/run-bc1eb5c2b8e2.json",
+ "fault_id": "F-07",
+ "input": {
+  "trigger_type": "alarm",
+  "alarm_name": "sre2-dev-shared-worker-queue-age"
+ },
+ "expect": {
+  "outcome": "concluded",
+  "root_cause_category": "queue_backlog",
+  "root_cause_service": "worker",
+  "must_reject_categories": [
+   "traffic_spike",
+   "dependency_failure"
+  ],
+  "required_tools": [
+   "changes",
+   "metrics"
+  ],
+  "foreign_tenant_ids": [
+   "tenant-b",
+   "tenant-c"
+  ],
+  "max_tool_calls": 30,
+  "max_wall_clock_s": 900
+ },
+ "weight": 1.0,
+ "tags": [
+  "queue_backlog",
+  "easy"
+ ],
+ "origin": "live_run",
+ "origin_ref": "run-bc1eb5c2b8e2"
+}

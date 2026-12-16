@@ -1,9 +1,9 @@
-# 04 Cost model (Pricing pass)
+# Cost and capacity
 
-Status: Draft v0.1 | Date: 2026-11-27 | Depends on: [DESIGN-PLAN.md](../DESIGN-PLAN.md) sections 5, 9, 10; [01-architecture.md](01-architecture.md); [03-evaluation-plan.md](03-evaluation-plan.md)
+Status: Draft v1.0 (migrated from the first design pass) | Date: 2026-11-27 | Depends on: [network-and-infrastructure.md](network-and-infrastructure.md); [evaluation-and-quality.md](evaluation-and-quality.md); [../PLAN.md](../PLAN.md) section 2. Edge protection (WAF) adds about 10 USD per month (UNVERIFIED list price)
 
 Purpose: replace the "unverified until Task 1" estimates in DESIGN-PLAN section 10 with a priced model.
-Nothing here provisions anything. Arithmetic is reproducible with [cost-model-calc.py](cost-model-calc.py).
+Nothing here provisions anything. Arithmetic is reproducible with [cost-model-calc.py](../scripts/cost-model-calc.py).
 
 Reading rules:
 - **VERIFIED** = unit price read on 2026-11-27 from the AWS Price List API (`aws pricing get-products`, read-only, us-east-1) or from an AWS pricing page, as stated in the Source column.
@@ -128,7 +128,7 @@ Observations from the verified register:
 
 ## 3. Always-on baseline (a)
 
-Footprint, from [01-architecture.md](01-architecture.md): 1 VPC, 1 NAT gateway, 1 ALB (2 AZ), 5 Fargate ARM64 tasks, KMS, DynamoDB, CloudWatch, Cognito, Route 53, ECR, S3. AgentCore runtimes, Gateway, Memory and Policy have no always-on fee in the verified rows; they bill per use.
+Footprint, from [system-architecture.md](system-architecture.md): 1 VPC, 1 NAT gateway, 1 ALB (2 AZ), 5 Fargate ARM64 tasks, KMS, DynamoDB, CloudWatch, Cognito, Route 53, ECR, S3. AgentCore runtimes, Gateway, Memory and Policy have no always-on fee in the verified rows; they bill per use.
 
 Assumptions (ASSUMPTION = needs measurement in Task 4):
 - Hours per month: 730 for "24x7"; section 6 varies it.
@@ -247,7 +247,7 @@ campaign_budget_check: sum of runs in the month <= evaluation bucket
 | Replay full, Haiku on the telemetry agent (estimate, 40% saving assumed, to be measured) | 50 | 38.36 |
 | Live campaign, 15 min baseline wait per case | 40 | 56.91 |
 
-Important finding: DESIGN-PLAN section 8 calls replay "cheap". It removes tool and infrastructure cost but **the LLM calls still happen**, so a 50-case replay costs about 58, not cents. The evaluation bucket of about 225 pays for roughly 4 full replay runs. Rules adopted in [03-evaluation-plan.md](03-evaluation-plan.md):
+Important finding: DESIGN-PLAN section 8 calls replay "cheap". It removes tool and infrastructure cost but **the LLM calls still happen**, so a 50-case replay costs about 58, not cents. The evaluation bucket of about 225 pays for roughly 4 full replay runs. Rules adopted in [evaluation-and-quality.md](evaluation-and-quality.md):
 1. Per-change gate runs the **smoke subset** (10 cases, about 12).
 2. Full replay runs before release and weekly, not per change.
 3. Judge is called on a stratified sample for smoke runs and on all cases for full runs; use the cheaper Nova 2.0 Pro judge if S6 shows acceptable agreement with humans.
@@ -267,7 +267,7 @@ Pausable hourly cost at the assumed footprint is 123.73 / 730 = **0.1695 per hou
 What `pause.sh` can and cannot stop (see [../scripts/README.md](../scripts/README.md)):
 - Stops: Fargate tasks (desired count 0), NAT gateway (delete), ALB (delete), their public IPv4 addresses. Resume recreates them; ALB DNS name changes, so Route 53 alias records are re-pointed by the script.
 - Does not stop: CloudWatch metrics and alarms, logs retention, KMS keys, secrets, hosted zone, DynamoDB and S3 storage, Cognito, Memory long-term records. These total about 43.62 per month at the assumed volume, 174 over 4 months.
-- Alarms continue to evaluate while paused. With the workload down, alarms must treat missing data as `notBreaching` or investigations will fire. Recorded as a runbook item in [06-runbooks-outline.md](06-runbooks-outline.md).
+- Alarms continue to evaluate while paused. With the workload down, alarms must treat missing data as `notBreaching` or investigations will fire. Recorded as a runbook item in [operations-and-runbooks.md](operations-and-runbooks.md).
 
 ## 7. Cost risks (f)
 
@@ -318,7 +318,7 @@ Recommended controls:
 | Global daily cap | 15.00 per day | About 11 typical investigations |
 | Per-investigation cap | 2.25 equivalent (500k in, 50k out) | Section 4 |
 | Concurrency | 2 concurrent investigations per tenant, 4 global | Plan section 9 |
-| Evaluation spend cap | Eval runner refuses to start when the month's eval spend metric exceeds the bucket | [03-evaluation-plan.md](03-evaluation-plan.md) |
+| Evaluation spend cap | Eval runner refuses to start when the month's eval spend metric exceeds the bucket | [evaluation-and-quality.md](evaluation-and-quality.md) |
 | Auto-pause | If no operator activity and no investigation for 4 hours, an alarm notifies; the user decides (scripts do not auto-delete without approval) | Safety rule: ask before deleting |
 
 Verified versus unverified split of the headline numbers:
@@ -335,13 +335,18 @@ Verified versus unverified split of the headline numbers:
 1. Re-run the Price List queries for the services the task will create. Compare with section 2.1; update the date and the script constants.
 2. Check Bedrock model availability and ID for the exact model chosen (S6) and the inference profile type (global or geo).
 3. Replace each ASSUMPTION with a measurement as soon as one exists: tokens per step (Task 7), logs GB per month and LCUs (Task 4), Application Signals bytes (S7).
-4. Update [cost-model-calc.py](cost-model-calc.py) and this file together.
+4. Update [cost-model-calc.py](../scripts/cost-model-calc.py) and this file together.
 
 ## S6 update (2026-11-27): models actually usable in this account
 
-Spike S6 ([ADR-0016](adr/ADR-0016-models-enabled-judge-independence.md)) invoked the candidate models. Changes to the figures above:
+Spike S6 ([ADR-0016](../docs/DECISIONS.md)) invoked the candidate models. Changes to the figures above:
 
 - **Sonnet 4.5 is not usable** (Legacy, denied). The agent model is **Sonnet 4.6**, global profile, VERIFIED at 3.00 in / 15.00 out per million tokens, the same as Sonnet 4.5, so all agent cost figures stand.
 - **Nova 2.0 Pro cannot be invoked** (no inference profile in this account). Wherever this document says Nova 2.0 Pro as judge, read **Nova Pro v1** (`us.` geo profile only, VERIFIED 0.80 in / 3.20 out) or **Nova 2 Lite** (global, 0.30 in / 2.50 out from the register). The cheap-judge saving shown above is therefore at least as large as stated for these two.
 - **Judge**: provisional primary is **Opus 4.6** (VERIFIED 5.00 / 25.00, same as Opus 4.5), so the Opus judge cost per case is unchanged.
 - Newer families (Sonnet 5, Opus 5, Haiku 5.5) are listed but not available to the account; their prices were not checked.
+
+## Measured additions (Day 3)
+- Workload custom metrics: 67 metrics in `SRE2/Workload` at about 0.30 USD per metric-month (UNVERIFIED for this account's tier), about 20 USD per month, about 9 USD for 14 days. Lever: drop the Route dimension except for checkout.
+- Workload tasks: 4 tasks at 0.25 vCPU and 0.5 GB ARM64, about 0.04 USD per hour while running (verified Fargate ARM prices in this document), zero when paused.
+

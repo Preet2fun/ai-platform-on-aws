@@ -1,62 +1,49 @@
 # SRE v2: production-grade multi-tenant agentic SRE platform on AgentCore
-
-Status: Draft v0.1 | Date: 2026-11-27 | Depends on: [DESIGN-PLAN.md](DESIGN-PLAN.md) (approved baseline, now v0.2); [VISION.md](VISION.md)
+Status: Draft v1.0 | Date: 2026-11-27 | Depends on: [docs/DECISIONS.md](docs/DECISIONS.md); [design-and-architecture/README.md](design-and-architecture/README.md); [PLAN.md](PLAN.md)
 
 ## Purpose
+SRE v2 investigates real incidents in a real, small multi-tenant workload on AWS. A CloudWatch alarm or an operator question starts an autonomous investigation by LangGraph agents hosted on Amazon Bedrock AgentCore. The agents read telemetry through a policy-controlled Gateway, produce a root-cause analysis with cited evidence (or an explicit abstention) and propose a fix. Nothing is executed automatically. Three tenants sign in through three identity patterns (Cognito native, Okta OIDC, Microsoft Entra SAML) and are isolated end to end. Budget: USD 1,500. Timeline: 14 days.
 
-SRE v2 investigates real incidents in a real, small multi-tenant workload on AWS. A CloudWatch alarm or an operator question starts an autonomous investigation by LangGraph agents hosted on Amazon Bedrock AgentCore. The agents pull telemetry through a policy-controlled Gateway, produce a root-cause analysis with evidence (or an explicit abstention), and propose a fix. Nothing is executed automatically. Three tenants sign in through three identity patterns (Cognito native, Okta OIDC, Microsoft Entra SAML) and are isolated end to end. The total budget is USD 1,500.
-
-v1 (`../sre/`) is frozen. v2 reuses its code where it fits ([docs/08-v1-reuse-map.md](docs/08-v1-reuse-map.md)).
+v1 (`../sre/`) is frozen. v2 reuses its code where it fits ([v1-reuse-map](design-and-architecture/v1-reuse-map.md)).
 
 ## Status
-
 | Item | State |
 |---|---|
-| Task 1: design doc set, scaffold, v1 snapshot, cost model | Done, for review (see [docs/TASK-1-REPORT.md](docs/TASK-1-REPORT.md)) |
-| Task 2: spikes S1 to S8 | Next. Procedures are in [docs/adr/](docs/adr/README.md) |
-| Everything else | Not started. No AWS resource has been created by v2 |
+| Restructure (decisions file, design set, security set, plan) | Done, awaiting user review |
+| Design review gate | Passed (user said go on 2026-12-02) |
+| Day 1 (foundation) | Done: stacks `foundation`, `data`, `network`, `guardrails` deployed in account and region of the `agentcore` profile; spikes S1 (native and OIDC), S5, S10, S11 passed |
+| Day 2 (edge and identity) | Done: stacks `identity` and `edge`; spike S12 passed; 17 live identity checks passed. UI at the CloudFront name in the `edge` stack outputs |
+| Day 3 (workload) | Done: demo shop live for three tenants with real logs and metrics; pause and resume scripts tested |
+| Day 4 (observability and faults) | Done: 20 alarms, change ledger, fault injector with all eight faults verified live, traces with 10 percent sampling |
+| Day 5 (tool layer) | Done: Gateway with interceptor and Cedar (ENFORCE), seven tenant-bound tools, runbook corpus; S2 and S3 passed; 25 live checks |
+| Day 6 (tool hardening) | Done: IAM-layer isolation 18 of 18, Lambda log permissions narrowed, 4,000-case fuzz, live seeded-secret and injection test 12 of 12, security alarms live |
+| Day 7 (specialist agents) | Done: telemetry, change and proposal agents on AgentCore Runtime in VPC mode with no internet route (D25 accepted, eight interface endpoints); DynamoDB checkpoints scoped per tenant by IAM (S8 chosen); live gate 10 of 10 on real telemetry, about 0.35 USD per run. S9 open |
+| Day 8 (investigator and supervisor) | Done: per-agent Gateway identity (D29); five runtimes; code-owned confirmation rule and incident window (D30); live fault campaign 4 of 6 (5 of 6 on replay with v1.3.1), zero wrong root causes, about 0.5 USD per investigation. Open: long-term memory backend, S8 resume test |
+| Day 9 (trigger and orchestration) | Done: alarm rule, queue and dead-letter queue, trigger with dedupe and sliding rate limit, sweeper, concurrency slots, daily budget, model breaker, follow-up chat and cancel (D31). Live gate passed; about 7 USD. Open: R-32 (false conclusions on no-fault windows), R-33 (eval tenant tools) |
+| Next | Day 10 live gate with session B (browser to answer); Day 11 evaluation, starting with R-32 |
+| Inputs pending | Okta details, Entra details, owner IP ranges. No domain is needed (D28) |
 
-## Folder map
+## Where things are
+| Path | What it holds |
+|---|---|
+| [docs/DECISIONS.md](docs/DECISIONS.md) | The only decisions file: each decision with why, alternatives, consequences and change log; spikes |
+| [design-and-architecture/](design-and-architecture/README.md) | The complete design, one document per area, each with a six-pillar table |
+| [security/](security/01-threat-model.md) | Three documents: [threat model](security/01-threat-model.md), [security architecture and configuration](security/02-security-architecture-and-configuration.md), [request and response security flow](security/03-request-response-security-flow.md) |
+| [PLAN.md](PLAN.md) | 14-day phase plan, daily gates, budget, cut list |
+| [contracts/](contracts/README.md) | JSON schemas and validated examples |
+| [scripts/](scripts/README.md) | Operator scripts; `check-docs.py` and `cost-model-calc.py` |
+| [_from-v1/](_from-v1/README.md) | Read-only snapshot of reusable v1 source |
+| `infra/`, `workload/`, `tools/`, `agents/`, `ui/`, `evals/` | Implementation folders (filled during the build) |
+| `archive/` | First-pass plan, vision, task report, old threat model and ADRs. History only; not kept in sync |
 
-| Path | What it holds | Filled by |
-|---|---|---|
-| [DESIGN-PLAN.md](DESIGN-PLAN.md) | The approved plan, task list, change log | Edited first for any change |
-| [VISION.md](VISION.md) | Goal and scope | |
-| [docs/](docs/adr/README.md) | Design documents (below), ADRs, cost model script, task reports | Task 1 |
-| [contracts/](contracts/README.md) | JSON Schemas and validated examples | Task 1, extended in Tasks 6 and 7 |
-| [_from-v1/](_from-v1/README.md) | Read-only snapshot of reusable v1 source | Task 1 |
-| [infra/](infra/README.md) | CloudFormation stacks | Task 3 onward |
-| [workload/](workload/README.md) | The pooled demo app | Task 4 |
-| [tools/](tools/README.md) | Gateway tool backends, interceptor, pre-token Lambda, Cedar policies | Tasks 5 and 6 |
-| [agents/](agents/README.md) | Five LangGraph agents | Task 7 |
-| [ui/](ui/README.md) | Agent UI and BFF | Task 9 |
-| [evals/](evals/README.md) | Evaluation system | Task 10 |
-| [scripts/](scripts/README.md) | Operator scripts (planned) | Task 3 onward |
-
-## How to read the docs
-
-1. [DESIGN-PLAN.md](DESIGN-PLAN.md): decisions, requirements, task order.
-2. [docs/01-architecture.md](docs/01-architecture.md): components, trust boundaries, sequences, graphs, data, network, IAM, best-practice mapping.
-3. [docs/02-threat-model.md](docs/02-threat-model.md): STRIDE, tenant isolation, risk register, v1 finding map, test catalog.
-4. [docs/03-evaluation-plan.md](docs/03-evaluation-plan.md): datasets, evaluators, judge, gates.
-5. [docs/04-cost-model.md](docs/04-cost-model.md): verified and unverified prices, the budget view. Read this before approving any infrastructure.
-6. [docs/05-contracts.md](docs/05-contracts.md): tool, A2A and record schemas.
-7. [docs/06-runbooks-outline.md](docs/06-runbooks-outline.md) and [docs/07-fault-catalog.md](docs/07-fault-catalog.md): operations and injectable faults.
-8. [docs/08-v1-reuse-map.md](docs/08-v1-reuse-map.md): what v1 code carries over.
-9. [docs/adr/README.md](docs/adr/README.md): decisions D1 to D10 and spikes S1 to S8.
-
-Every document starts with a status header: status, date, and what it depends on. Facts about AWS carry a source URL; anything not verified is marked `UNVERIFIED`. Evaluation thresholds are `PLACEHOLDER` until calibrated from a baseline.
-
-## How to change the plan
-
-1. Edit [DESIGN-PLAN.md](DESIGN-PLAN.md) first.
-2. Add a row to its Change Log (section 16) with version, date, what changed and why.
-3. Update the affected documents in `docs/`, and the cost model if cost changes.
-4. Then build. A document that disagrees with the plan is wrong until the plan is changed.
+## How to change the design
+1. Edit the design or security document that owns the topic.
+2. Add or edit the entry in [docs/DECISIONS.md](docs/DECISIONS.md) with a change-log line.
+3. Run `python3 scripts/check-docs.py`.
+4. Then build.
 
 ## Rules that apply here
-
-- `AI-PLATFORM/` must not mention this use case. Generic lessons from v2 go there only when the user asks.
+- `AI-PLATFORM/` must not mention this use case. Generic lessons go there only when the user asks.
 - The existing RAG use cases and v1 are read-only.
 - No dummy or synthetic telemetry in v2.
 - Ask before deploying, deleting, or changing IAM, network or identity in the AWS account. Raise every cost decision first.

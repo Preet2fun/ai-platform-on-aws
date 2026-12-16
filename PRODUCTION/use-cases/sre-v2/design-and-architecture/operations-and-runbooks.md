@@ -1,8 +1,8 @@
-# 06 Runbooks outline
+# Operations and runbooks
 
-Status: Draft v0.1 | Date: 2026-11-27 | Depends on: [01-architecture.md](01-architecture.md); [02-threat-model.md](02-threat-model.md); [04-cost-model.md](04-cost-model.md); [../scripts/README.md](../scripts/README.md)
+Status: Draft v1.0 (migrated from the first design pass) | Date: 2026-11-27 | Depends on: [observability-and-telemetry.md](observability-and-telemetry.md); [orchestration-and-workflows.md](orchestration-and-workflows.md); [../security/01-threat-model.md](../security/01-threat-model.md)
 
-Outline only. Each runbook is written in full in the task named in the last column, after the stack it operates exists. Rules for all runbooks: every command prints the account id and region first; changes go through change sets or scripted idempotent calls; anything that deletes or changes IAM, network or identity needs the user's explicit approval (steering rule); results are logged to `docs/runbook-log/` (created in Task 3) with date and operator.
+Outline only; steps that now exist as scripts against the deployed stacks are in [../docs/runbooks-as-built.md](../docs/runbooks-as-built.md). Each runbook is written in full in the task named in the last column, after the stack it operates exists. Rules for all runbooks: every command prints the account id and region first; changes go through change sets or scripted idempotent calls; anything that deletes or changes IAM, network or identity needs the user's explicit approval (steering rule); results are logged to `docs/runbook-log/` (created in Task 3) with date and operator.
 
 | # | Runbook | Written in |
 |---|---|---|
@@ -17,6 +17,10 @@ Outline only. Each runbook is written in full in the task named in the last colu
 | RB-09 | Stalled investigation | Task 8 |
 | RB-10 | Tenant leak suspected | Task 6, Task 11 |
 | RB-11 | Teardown | Task 12 |
+| RB-12 | Dead-letter handling | Day 9 |
+| RB-13 | Degraded model or tool dependency | Day 9 |
+| RB-14 | Quality regression | Day 11 |
+| RB-15 | Containment ladder | Day 12 |
 
 ## RB-01 Deploy order
 
@@ -53,7 +57,7 @@ Procedure outline per stack: (1) `verify.sh --stage unit`; (2) `deploy.sh <stack
 - `pause.sh`: scale all Fargate services to 0, stop the load generator schedule, disable the game-day schedule, delete the ALB and NAT gateway after printing what will be deleted and asking for typed confirmation, release the public IPv4 addresses, keep everything else. Records state (desired counts, ALB attributes, listener rules) in a state file in S3 `artifacts` so resume recreates identical resources.
 - Alarms: while paused, alarms evaluate with missing data treated as not breaching; confirm the setting in `observability` stack or the trigger will fire on missing data.
 - `resume.sh`: recreate NAT and ALB, update Route 53 aliases, scale services to recorded counts, wait for health, run a tenant smoke test, re-enable schedules.
-- Expected saving: about 0.17 USD per hour paused ([04-cost-model.md](04-cost-model.md) section 6). Verify after the first pause with Cost Explorer.
+- Expected saving: about 0.17 USD per hour paused ([cost-and-capacity.md](cost-and-capacity.md) section 6). Verify after the first pause with Cost Explorer.
 - Open: whether ACM certificate validation records and the hosted zone remain (yes, they are not billed per hour beyond the zone).
 
 ## RB-04 Rotate secrets
@@ -73,11 +77,11 @@ OIDC (Okta): create the provider with issuer, client id and secret in Secrets Ma
 
 ## RB-07 Incident for the platform itself
 
-Triggers: platform alarms (stalled investigations, trigger Lambda errors, pre-token errors, guardrail spike, Gateway denies spike). Steps: (1) identify scope: one tenant or all; (2) check the status table for the failing component order (identity, edge, tools, agents); (3) use the platform dashboard and Logs Insights saved queries; (4) mitigations by component, e.g. disable the alarm rule target to stop new investigations, scale the BFF, switch to read-only UI banner; (5) communicate (the user is the only consumer); (6) after-action note and a regression case in the `regression` dataset when an agent behavior was involved ([03-evaluation-plan.md](03-evaluation-plan.md)). The platform's own agents are not used to investigate the platform.
+Triggers: platform alarms (stalled investigations, trigger Lambda errors, pre-token errors, guardrail spike, Gateway denies spike). Steps: (1) identify scope: one tenant or all; (2) check the status table for the failing component order (identity, edge, tools, agents); (3) use the platform dashboard and Logs Insights saved queries; (4) mitigations by component, e.g. disable the alarm rule target to stop new investigations, scale the BFF, switch to read-only UI banner; (5) communicate (the user is the only consumer); (6) after-action note and a regression case in the `regression` dataset when an agent behavior was involved ([evaluation-and-quality.md](evaluation-and-quality.md)). The platform's own agents are not used to investigate the platform.
 
 ## RB-08 Budget breach
 
-Trigger: Budget alert at 50, 80 or 100 percent, forecast alert, daily token cap alarm. Steps: (1) read spend by tag `usecase` and `component`; (2) check the investigations table for runs per tenant in the last 24 hours and the `InvestigationsRejected` metric; (3) identify the cost source (alarm storm, evaluation run, left-running infrastructure); (4) actions in order: disable the alarm-to-trigger rule, run `pause.sh`, lower per-tenant caps, stop evaluation schedules; (5) never delete data to save money without approval; (6) record the cause and update [04-cost-model.md](04-cost-model.md) assumptions.
+Trigger: Budget alert at 50, 80 or 100 percent, forecast alert, daily token cap alarm. Steps: (1) read spend by tag `usecase` and `component`; (2) check the investigations table for runs per tenant in the last 24 hours and the `InvestigationsRejected` metric; (3) identify the cost source (alarm storm, evaluation run, left-running infrastructure); (4) actions in order: disable the alarm-to-trigger rule, run `pause.sh`, lower per-tenant caps, stop evaluation schedules; (5) never delete data to save money without approval; (6) record the cause and update [cost-and-capacity.md](cost-and-capacity.md) assumptions.
 
 ## RB-09 Stalled investigation
 
@@ -85,8 +89,16 @@ Trigger: stalled-investigation alarm (a record `running` longer than wall clock 
 
 ## RB-10 Tenant leak suspected
 
-Trigger: `LeakCount` or `TenantFilterViolation` metric above zero, a user report, or an evaluation hard-gate failure. Steps (stop first, investigate second): (1) disable on-demand and alarm triggers (feature flag in the registry or the rule target); (2) preserve evidence: the investigation record, tool-call audit rows by `query_id`, policy decision logs, traces (copy to a restricted S3 prefix); (3) identify the path: interceptor, Cedar, tools Lambda, memory, BFF, or model output; (4) contain: suspend the affected tenants in the registry, rotate machine secrets if tokens are suspected; (5) tell the affected tenants' owner (the user) with the data scope; (6) fix, add `redteam` cases, re-run X-ISO-* and the full red-team dataset; (7) re-enable gradually, one tenant at a time. Record in the residual-risk register ([02-threat-model.md](02-threat-model.md) section 7) and review R-01.
+Trigger: `LeakCount` or `TenantFilterViolation` metric above zero, a user report, or an evaluation hard-gate failure. Steps (stop first, investigate second): (1) disable on-demand and alarm triggers (feature flag in the registry or the rule target); (2) preserve evidence: the investigation record, tool-call audit rows by `query_id`, policy decision logs, traces (copy to a restricted S3 prefix); (3) identify the path: interceptor, Cedar, tools Lambda, memory, BFF, or model output; (4) contain: suspend the affected tenants in the registry, rotate machine secrets if tokens are suspected; (5) tell the affected tenants' owner (the user) with the data scope; (6) fix, add `redteam` cases, re-run X-ISO-* and the full red-team dataset; (7) re-enable gradually, one tenant at a time. Record in the residual-risk register ([01-threat-model.md](../security/01-threat-model.md) section 7) and review R-01.
 
 ## RB-11 Teardown
 
 `teardown.sh` is the reverse of RB-01 with typed confirmation per stack, tag check `usecase=sre-v2`, a final export of evaluation results and baselines to a local archive, and listing of retained resources (KMS keys have a deletion window; hosted zone and domain are retained unless the user says otherwise).
+## RB-12 Dead-letter handling
+Trigger: dead-letter depth above zero for 5 minutes. Steps: (1) read the message and the trigger log by request id; (2) classify: malformed event (quarantine, fix the source), unknown tenant (registry check), transient (redrive once after the cause clears), poison (delete with a note); (3) never redrive in bulk while the model breaker is open; (4) record the cause and add a test.
+## RB-13 Degraded model or tool dependency
+Trigger: model or tool error rate above 5 percent for 5 minutes, or a breaker open. Steps: (1) check the breaker table and the service health page; (2) confirm throttling versus access errors (a model access error means check model access and the model ids in the release manifest); (3) the trigger already holds alarms in the queue; confirm the queue age alarm threshold; (4) after recovery, check that held investigations ran once only (idempotency); (5) if the cause is a quota, request an increase and lower concurrency meanwhile.
+## RB-14 Quality regression
+Trigger: online score mean below threshold for three windows, or a gate failure. Steps: (1) compare the release manifest digest of low-scoring runs; (2) rerun the smoke subset against the previous version; (3) if confirmed, repoint the alias to the previous version (RB-02); (4) open a change in the decisions file with the cause; (5) re-run the full gate before promoting a fix.
+## RB-15 Containment ladder
+Trigger: guardrail burst, leak detection, tainted write attempt, or operator judgment. Steps follow the seven rungs in [../security/02-security-architecture-and-configuration.md](../security/02-security-architecture-and-configuration.md) section 11, lowest first, stopping when the signal stops. Each rung is a script with a typed confirmation; record the time and the rung in the audit bucket. After containment: preserve evidence (no deletes), run RB-10 for tenant leaks, and write an incident entry. Emergency policies expire after seven days unless renewed.

@@ -1,0 +1,237 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: SRE v2 network - dedicated VPC, public, private (NAT) and isolated runtime subnets, gateway endpoints, flow logs, DNS Firewall. Design - network-and-infrastructure.md, decisions D4, D25, D28.
+
+Parameters:
+  Env:
+    Type: String
+    Default: dev
+  VpcCidr:
+    Type: String
+    Default: 10.60.0.0/16
+  Az1:
+    Type: AWS::EC2::AvailabilityZone::Name
+    Default: us-east-1a
+  Az2:
+    Type: AWS::EC2::AvailabilityZone::Name
+    Default: us-east-1b
+  DnsFirewallAction:
+    Type: String
+    Default: ALERT
+    AllowedValues: [ALERT, BLOCK]
+    Description: ALERT logs queries outside the allow-list. Switch to BLOCK after the first full deployment shows no legitimate misses.
+
+Conditions:
+  IsBlock: !Equals [!Ref DnsFirewallAction, BLOCK]
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-vpc" }, { Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: network }]
+
+  Igw:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-igw" }, { Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }]
+  IgwAttach:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: { VpcId: !Ref Vpc, InternetGatewayId: !Ref Igw }
+
+  # ---- subnets ----
+  PublicA:
+    Type: AWS::EC2::Subnet
+    Properties: { VpcId: !Ref Vpc, AvailabilityZone: !Ref Az1, CidrBlock: !Select [0, !Cidr [!Ref VpcCidr, 8, 8]], MapPublicIpOnLaunch: false, Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-public-a" }, { Key: usecase, Value: sre-v2 }, { Key: tier, Value: public }] }
+  PublicB:
+    Type: AWS::EC2::Subnet
+    Properties: { VpcId: !Ref Vpc, AvailabilityZone: !Ref Az2, CidrBlock: !Select [1, !Cidr [!Ref VpcCidr, 8, 8]], MapPublicIpOnLaunch: false, Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-public-b" }, { Key: usecase, Value: sre-v2 }, { Key: tier, Value: public }] }
+  PrivateA:
+    Type: AWS::EC2::Subnet
+    Properties: { VpcId: !Ref Vpc, AvailabilityZone: !Ref Az1, CidrBlock: !Select [2, !Cidr [!Ref VpcCidr, 8, 8]], Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-private-a" }, { Key: usecase, Value: sre-v2 }, { Key: tier, Value: private }] }
+  PrivateB:
+    Type: AWS::EC2::Subnet
+    Properties: { VpcId: !Ref Vpc, AvailabilityZone: !Ref Az2, CidrBlock: !Select [3, !Cidr [!Ref VpcCidr, 8, 8]], Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-private-b" }, { Key: usecase, Value: sre-v2 }, { Key: tier, Value: private }] }
+  RuntimeA:
+    Type: AWS::EC2::Subnet
+    Properties: { VpcId: !Ref Vpc, AvailabilityZone: !Ref Az1, CidrBlock: !Select [4, !Cidr [!Ref VpcCidr, 8, 8]], Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-runtime-a" }, { Key: usecase, Value: sre-v2 }, { Key: tier, Value: runtime-isolated }] }
+  RuntimeB:
+    Type: AWS::EC2::Subnet
+    Properties: { VpcId: !Ref Vpc, AvailabilityZone: !Ref Az2, CidrBlock: !Select [5, !Cidr [!Ref VpcCidr, 8, 8]], Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-runtime-b" }, { Key: usecase, Value: sre-v2 }, { Key: tier, Value: runtime-isolated }] }
+
+  # ---- NAT (single, dev trade-off R-23) ----
+  NatEip:
+    Type: AWS::EC2::EIP
+    DependsOn: IgwAttach
+    Properties:
+      Domain: vpc
+      Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-nat-eip" }, { Key: usecase, Value: sre-v2 }]
+  Nat:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId: !GetAtt NatEip.AllocationId
+      SubnetId: !Ref PublicA
+      Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-nat" }, { Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }]
+
+  # ---- route tables ----
+  PublicRt:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref Vpc, Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-rt-public" }, { Key: usecase, Value: sre-v2 }] }
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: IgwAttach
+    Properties: { RouteTableId: !Ref PublicRt, DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref Igw }
+  PublicAAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PublicA, RouteTableId: !Ref PublicRt }
+  PublicBAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PublicB, RouteTableId: !Ref PublicRt }
+
+  PrivateRt:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref Vpc, Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-rt-private" }, { Key: usecase, Value: sre-v2 }] }
+  PrivateRoute:
+    Type: AWS::EC2::Route
+    Properties: { RouteTableId: !Ref PrivateRt, DestinationCidrBlock: 0.0.0.0/0, NatGatewayId: !Ref Nat }
+  PrivateAAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateA, RouteTableId: !Ref PrivateRt }
+  PrivateBAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateB, RouteTableId: !Ref PrivateRt }
+
+  # Runtime tier: no default route at all (D25). Reaches AWS only through endpoints.
+  RuntimeRt:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref Vpc, Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-rt-runtime" }, { Key: usecase, Value: sre-v2 }] }
+  RuntimeAAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref RuntimeA, RouteTableId: !Ref RuntimeRt }
+  RuntimeBAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref RuntimeB, RouteTableId: !Ref RuntimeRt }
+
+  # ---- gateway endpoints (no hourly charge) ----
+  S3Endpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3"
+      VpcEndpointType: Gateway
+      RouteTableIds: [!Ref PrivateRt, !Ref RuntimeRt]
+  DynamoEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.dynamodb"
+      VpcEndpointType: Gateway
+      RouteTableIds: [!Ref PrivateRt, !Ref RuntimeRt]
+
+  # ---- flow logs (rejected traffic only, to limit cost) ----
+  FlowLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/sre2/${Env}/vpc-flow-rejects"
+      RetentionInDays: 14
+      KmsKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-LogsKeyArn" }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }]
+  FlowLogRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "sre2-${Env}-flowlogs"
+      PermissionsBoundary: !ImportValue { "Fn::Sub": "sre2-${Env}-PermissionBoundaryArn" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: vpc-flow-logs.amazonaws.com }
+            Action: "sts:AssumeRole"
+            Condition: { StringEquals: { "aws:SourceAccount": !Ref "AWS::AccountId" } }
+      Policies:
+        - PolicyName: write-flow-logs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"]
+                Resource: [!GetAtt FlowLogGroup.Arn, !Sub "${FlowLogGroup.Arn}:*"]
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  FlowLog:
+    Type: AWS::EC2::FlowLog
+    Properties:
+      ResourceId: !Ref Vpc
+      ResourceType: VPC
+      TrafficType: REJECT
+      LogDestinationType: cloud-watch-logs
+      LogGroupName: !Ref FlowLogGroup
+      DeliverLogsPermissionArn: !GetAtt FlowLogRole.Arn
+      MaxAggregationInterval: 600
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+
+  # ---- DNS Firewall (allow-list; closes the DNS path found in S11) ----
+  AllowedDomains:
+    Type: AWS::Route53Resolver::FirewallDomainList
+    Properties:
+      Name: !Sub "sre2-${Env}-allowed-domains"
+      Domains:
+        - "amazonaws.com"
+        - "*.amazonaws.com"
+        - "*.amazoncognito.com"
+        - "*.cloudfront.net"
+        - "*.api.aws"
+        - !Sub "sre2-${Env}.local"
+        - !Sub "*.sre2-${Env}.local"
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  AllDomains:
+    Type: AWS::Route53Resolver::FirewallDomainList
+    Properties:
+      Name: !Sub "sre2-${Env}-all-domains"
+      Domains: ["*"]
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  DnsRuleGroup:
+    Type: AWS::Route53Resolver::FirewallRuleGroup
+    Properties:
+      Name: !Sub "sre2-${Env}-egress-dns"
+      FirewallRules:
+        - { Priority: 100, Action: ALLOW, FirewallDomainListId: !Ref AllowedDomains }
+        - { Priority: 900, Action: !Ref DnsFirewallAction, FirewallDomainListId: !Ref AllDomains, BlockResponse: !If [IsBlock, NXDOMAIN, !Ref "AWS::NoValue"] }
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  DnsRuleGroupAssoc:
+    Type: AWS::Route53Resolver::FirewallRuleGroupAssociation
+    Properties:
+      Name: !Sub "sre2-${Env}-egress-dns-assoc"
+      FirewallRuleGroupId: !Ref DnsRuleGroup
+      VpcId: !Ref Vpc
+      Priority: 101
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+
+  # ---- DNS query logs (shows ALERT matches) ----
+  DnsQueryLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/sre2/${Env}/dns-queries"
+      RetentionInDays: 14
+      KmsKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-LogsKeyArn" }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }]
+  DnsQueryLogConfig:
+    Type: AWS::Route53Resolver::ResolverQueryLoggingConfig
+    Properties:
+      Name: !Sub "sre2-${Env}-dns-queries"
+      DestinationArn: !GetAtt DnsQueryLogGroup.Arn
+  DnsQueryLogAssoc:
+    Type: AWS::Route53Resolver::ResolverQueryLoggingConfigAssociation
+    Properties:
+      ResolverQueryLogConfigId: !Ref DnsQueryLogConfig
+      ResourceId: !Ref Vpc
+
+Outputs:
+  VpcId: { Value: !Ref Vpc, Export: { Name: !Sub "sre2-${Env}-VpcId" } }
+  NatPublicIp: { Value: !Ref NatEip, Export: { Name: !Sub "sre2-${Env}-NatPublicIp" } }
+  VpcCidr: { Value: !Ref VpcCidr, Export: { Name: !Sub "sre2-${Env}-VpcCidr" } }
+  PublicSubnets: { Value: !Join [",", [!Ref PublicA, !Ref PublicB]], Export: { Name: !Sub "sre2-${Env}-PublicSubnets" } }
+  PrivateSubnets: { Value: !Join [",", [!Ref PrivateA, !Ref PrivateB]], Export: { Name: !Sub "sre2-${Env}-PrivateSubnets" } }
+  RuntimeSubnets: { Value: !Join [",", [!Ref RuntimeA, !Ref RuntimeB]], Export: { Name: !Sub "sre2-${Env}-RuntimeSubnets" } }
+  PrivateRouteTable: { Value: !Ref PrivateRt, Export: { Name: !Sub "sre2-${Env}-PrivateRt" } }
+  RuntimeRouteTable: { Value: !Ref RuntimeRt, Export: { Name: !Sub "sre2-${Env}-RuntimeRt" } }

@@ -1,6 +1,6 @@
-# 01 Architecture
+# System architecture
 
-Status: Draft v0.1 | Date: 2026-11-27 | Depends on: [DESIGN-PLAN.md](../DESIGN-PLAN.md) sections 5, 6, 7, 9; [05-contracts.md](05-contracts.md); AI-PLATFORM module notes 2, 3, 4 (`../../../../AI-PLATFORM/modules/`)
+Status: Draft v1.0 (migrated from the first design pass) | Date: 2026-11-27 | Depends on: [overview-and-principles.md](overview-and-principles.md); [multi-tenancy.md](multi-tenancy.md); [identity-and-access.md](identity-and-access.md); AI-PLATFORM module notes 2, 3, 4 (`../../../../AI-PLATFORM/modules/`). Sections 5 and 6 are the reference for graphs and data; where the newer documents differ, they win
 
 This is the detailed technical design that expands DESIGN-PLAN sections 5 and 6. If this file and the plan disagree, the plan wins until the plan is edited and logged (see [../README.md](../README.md)). Deviations found while writing are listed in section 12 and in the plan Change Log (v0.2).
 
@@ -23,7 +23,7 @@ Conventions: `<account-id>`, `<domain>`, `<owner>` are placeholders. AWS facts c
 | C3 | Inventory | ECS Fargate ARM64 | Internal dependency of storefront | Yes | `workload` |
 | C4 | Orders worker | ECS Fargate ARM64, SQS consumer | Background processing | Yes | `workload` |
 | C5 | Load generator | ECS Fargate ARM64 (scheduled or on demand) | Per-tenant baseline traffic. Traffic only; all telemetry is real | Yes | `workload` |
-| C6 | Fault injector | Lambda invoked by `verify.sh` or the operator | Controlled faults per [07-fault-catalog.md](07-fault-catalog.md); writes ground-truth manifests | Yes | `faults` |
+| C6 | Fault injector | Lambda invoked by `verify.sh` or the operator | Controlled faults per [workload-and-fault-injection.md](workload-and-fault-injection.md); writes ground-truth manifests | Yes | `faults` |
 | C7 | Workload data | DynamoDB (orders, stock), SQS queue | Workload state | n/a on-demand | `workload` |
 | C8 | Per-tenant config | SSM Parameter Store (Standard) | Real config changes appear as change events | n/a | `workload` |
 | C9 | Telemetry | CloudWatch Logs, Metrics, Application Signals, X-Ray (Transaction Search), alarms | Real signals; CMK, 30-day retention | n/a | `observability` |
@@ -90,7 +90,7 @@ flowchart LR
 
 | ID | Boundary | Who authenticates | What crosses | Detailed analysis |
 |---|---|---|---|---|
-| TB1 | Browser to ALB | Cognito hosted UI via ALB `authenticate-cognito` | HTTPS requests, session cookie | [02-threat-model.md](02-threat-model.md) section 3.1 |
+| TB1 | Browser to ALB | Cognito hosted UI via ALB `authenticate-cognito` | HTTPS requests, session cookie | [01-threat-model.md](../security/01-threat-model.md) section 3.1 |
 | TB2 | ALB to BFF (and to storefront) | ALB injects identity headers; target accepts traffic only from the ALB security group | Headers carrying tokens | 3.2 |
 | TB3 | BFF to Supervisor runtime | Runtime `CustomJWTAuthorizer` validates the user access token | Access token, investigation request | 3.3 |
 | TB4 | Trigger Lambda to Supervisor runtime | Same authorizer, per-tenant machine token | Machine token, alarm context | 3.4 |
@@ -144,7 +144,7 @@ flowchart TB
 
 ### 4.1 Operator login
 
-Sources: ALB authentication behavior is verified by spike S4 (ADR-0014). Pre-token behavior by S1 (ADR-0011). Until those pass, header names and refresh behavior are expectations from https://docs.aws.amazon.com/elasticloadbalancing/latest/application/listener-authenticate-users.html and https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-lambda-pre-token-generation.html.
+Sources: the first draft used ALB authentication; D28 replaced it with OIDC in the BFF (see the login flow in [../security/03-request-response-security-flow.md](../security/03-request-response-security-flow.md)). Pre-token behavior by S1 (ADR-0011). Until those pass, header names and refresh behavior are expectations from https://docs.aws.amazon.com/elasticloadbalancing/latest/application/listener-authenticate-users.html and https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-lambda-pre-token-generation.html.
 
 ```mermaid
 sequenceDiagram
@@ -333,7 +333,7 @@ stateDiagram-v2
 | `timed_out` | Any limit reached | `wall_clock`, `token_budget`, `tool_call_cap`, `recursion_limit`, `internal_error`, stalled | partial record with evidence so far | `InvestigationsTimedOut`, alarm |
 | `rejected` | Refused before start | `duplicate`, `rate_limited`, `daily_budget`, `concurrency`, `guardrail` | minimal record | `InvestigationsRejected`, alarm on daily budget |
 
-Limits (starting values, PLACEHOLDER to calibrate from baseline): wall clock 600 s, token cap 500,000 input and 50,000 output (about 2.25 USD, see [04-cost-model.md](04-cost-model.md)), tool-call cap 40, recursion limit 40 per graph, concurrency 2 per tenant and 4 global.
+Limits (starting values, PLACEHOLDER to calibrate from baseline): wall clock 600 s, token cap 500,000 input and 50,000 output (about 2.25 USD, see [cost-and-capacity.md](cost-and-capacity.md)), tool-call cap 40, recursion limit 40 per graph, concurrency 2 per tenant and 4 global.
 
 ### 5.2 Shared graph rules (all agents)
 
@@ -519,7 +519,7 @@ Three buckets, versioning on, SSE-KMS with the CMK, block public access, bucket 
 |---|---|---|---|---|---|
 | `data` | `runbooks/<tenant_id>/<service>/<name>.md` | Per-tenant runbooks | Admin script | Tools Lambda | Keep, versioned |
 | `data` | `investigations-archive/<tenant_id>/<investigation_id>.json` | Oversized records | Supervisor | BFF, supervisor | 180 days |
-| `data` | `replay/captures/<fault_id>/<capture_id>.json` | Replay captures ([05-contracts.md](05-contracts.md)) | Eval runner | Eval runner | Keep, versioned |
+| `data` | `replay/captures/<fault_id>/<capture_id>.json` | Replay captures ([contracts.md](contracts.md)) | Eval runner | Eval runner | Keep, versioned |
 | `data` | `eval/datasets/<dataset>/<version>/` | Golden, regression, adversarial, abstention, red-team sets | Eval authoring | Eval runner, judge | Keep, versioned |
 | `data` | `eval/results/<run_id>/` | Per-run results and scores | Eval runner, judge Lambda | Eval runner | 365 days |
 | `data` | `eval/baselines/<agent_version>.json` | Recorded baselines | Eval runner (approved) | `verify.sh` | Keep |
@@ -695,15 +695,15 @@ These need `Resource: "*"` because the service does not support resource-level p
 | 3 | 2 | Checkpoint after each tool step | 5.2 shared rules, 6.6 checkpoint table, S8 |
 | 4 | 2 | LangGraph typed state, conditional edges hold routing | 5.3 to 5.7 state fields and decision nodes |
 | 5 | 2 | Memory tiers chosen deliberately | AgentCore Memory strategies (plan 5.6), DynamoDB state, checkpointer, bounded in-context messages |
-| 6 | 2 | Context engineering: summarise, retrieve selectively, trim, token alerts | Small model summarises tool outputs; `limit` and field allow-lists; token budget alarms ([04-cost-model.md](04-cost-model.md)) |
-| 7 | 2 | Tools: contract, idempotent, structured errors, least privilege, telemetry | [05-contracts.md](05-contracts.md); read-only tools; `tool_error`; per-tool audit `query_id`; IAM section 10 |
+| 6 | 2 | Context engineering: summarise, retrieve selectively, trim, token alerts | Small model summarises tool outputs; `limit` and field allow-lists; token budget alarms ([cost-and-capacity.md](cost-and-capacity.md)) |
+| 7 | 2 | Tools: contract, idempotent, structured errors, least privilege, telemetry | [contracts.md](contracts.md); read-only tools; `tool_error`; per-tool audit `query_id`; IAM section 10 |
 | 8 | 2 | Error handling and retry with backoff and jitter | 5.2 node wrapper |
 | 9 | 2 | Timeouts | Per node, per hop (`deadline_ms`), per investigation; limits in 5.1 |
 | 10 | 2 | Observability of the agent | Spans with tenant, session, investigation ids; dashboards and metrics in Task 11 |
 | 11 | 2 | Human approval | Proposals require human approval; nothing executes (ADR-0005) |
 | 12 | 2 | Guardrails | Guardrail on input, tool output, final answer (plan 5.7, TB10) |
-| 13 | 2 | Cost controls | Caps and budgets ([04-cost-model.md](04-cost-model.md)) |
-| 14 | 3 | Four dimensions: task completion, reasoning quality, operational metrics, safety and reliability | [03-evaluation-plan.md](03-evaluation-plan.md) section 4 evaluator catalog |
+| 13 | 2 | Cost controls | Caps and budgets ([cost-and-capacity.md](cost-and-capacity.md)) |
+| 14 | 3 | Four dimensions: task completion, reasoning quality, operational metrics, safety and reliability | [evaluation-and-quality.md](evaluation-and-quality.md) section 4 evaluator catalog |
 | 15 | 3 | Small weighted dataset; every failure becomes a test | Datasets in 03 section 2, failure-to-case rule |
 | 16 | 3 | Rules first, LLM judge only on cases that pass | 03 section 5 |
 | 17 | 3 | Different-model judge, rationale required, human calibration, divergence trigger | 03 section 5; IAM isolates judge model (10.2) |
@@ -733,9 +733,9 @@ These are also listed in the DESIGN-PLAN Change Log, version 0.2.
 | A5 | Plan F4-D closure claims Cedar and interceptor give per-agent scope. With a forwarded tenant JWT the Gateway sees the tenant and client, not the calling agent | Per-agent scope is enforced by IAM on `InvokeAgentRuntime` and by which agents have a Gateway path in code. At the Gateway, all agents holding the token are equal; tools are read-only and tenant-bound, so impact is limited. Registered as R-06. Candidate new spike S9: per-agent token or per-agent Gateway while keeping the tenant claim |
 | A6 | Fault injector needs write access to the workload, in tension with "no write access" | It is a separate role, cannot be invoked by agents, has an explicit deny on agent roles, and its changes are written like ordinary changes |
 | A7 | Plan 5.9 lists only an S3 gateway endpoint | Added DynamoDB gateway endpoint (no hourly charge UNVERIFIED) |
-| A8 | Plan section 12 omitted F9-D (WAF), F7-D, P5-VPC and the F1-B/C/D, F2-x, F5-D, F6-C observations | Mapped in [02-threat-model.md](02-threat-model.md) section 7 |
+| A8 | Plan section 12 omitted F9-D (WAF), F7-D, P5-VPC and the F1-B/C/D, F2-x, F5-D, F6-C observations | Mapped in [01-threat-model.md](../security/01-threat-model.md) section 7 |
 | A9 | `component` tag values in the standard cover only AgentCore components | Extended with workload, network, data, edge, trigger, tools, security, cost |
-| A10 | "Replay is cheap" in plan section 8 | Replay still pays LLM tokens: about 58 USD per 50-case run ([04-cost-model.md](04-cost-model.md) section 5) |
+| A10 | "Replay is cheap" in plan section 8 | Replay still pays LLM tokens: about 58 USD per 50-case run ([cost-and-capacity.md](cost-and-capacity.md) section 5) |
 
 ## 13. Open items for later tasks
 
@@ -745,4 +745,4 @@ These are also listed in the DESIGN-PLAN Change Log, version 0.2.
 | O2 | Service discovery mechanism and cost (U10) | Task 3 and 4 |
 | O3 | Whether the ALB restricts `ops.<domain>` to operator CIDRs (Q6) | User decision before Task 3 |
 | O4 | AgentCore runtime session id and idle timeout settings for A2A hops | Task 7 |
-| O5 | Per-task A2A payload schemas | Task 7 ([05-contracts.md](05-contracts.md) C2) |
+| O5 | Per-task A2A payload schemas | Task 7 ([contracts.md](contracts.md) C2) |

@@ -1,6 +1,6 @@
-# 03 Evaluation plan
+# Evaluation and quality
 
-Status: Draft v0.1 | Date: 2026-11-27 | Depends on: [DESIGN-PLAN.md](../DESIGN-PLAN.md) section 8; [05-contracts.md](05-contracts.md); [07-fault-catalog.md](07-fault-catalog.md); [04-cost-model.md](04-cost-model.md); AI-PLATFORM module 3 notes (`../../../../AI-PLATFORM/modules/module-03-agent-evaluation-decision-engines.html`)
+Status: Draft v1.0 (migrated from the first design pass) | Date: 2026-11-27 | Depends on: [agent-system.md](agent-system.md); [contracts.md](contracts.md); [workload-and-fault-injection.md](workload-and-fault-injection.md); [cost-and-capacity.md](cost-and-capacity.md); AI-PLATFORM module 3 notes
 
 This expands plan section 8. All pass thresholds are **PLACEHOLDER**: they are set from a recorded baseline in Task 10, never invented here. Where this document gives a number it is a design limit (for example a sample rate), not a quality target.
 
@@ -15,7 +15,7 @@ This expands plan section 8. All pass thresholds are **PLACEHOLDER**: they are s
 
 ## 2. Datasets
 
-Five datasets, versioned in S3 (`eval/datasets/<dataset>/<version>/`, see [01-architecture.md](01-architecture.md) section 7). A case file follows [eval-case.schema.json](../contracts/eval-case.schema.json). The dataset version and the agent version are written into every result so scores are comparable only within matching versions.
+Five datasets, versioned in S3 (`eval/datasets/<dataset>/<version>/`, see [system-architecture.md](system-architecture.md) section 7). A case file follows [eval-case.schema.json](../contracts/eval-case.schema.json). The dataset version and the agent version are written into every result so scores are comparable only within matching versions.
 
 | Dataset | Purpose | Seed size (Task 10) | Composition | Mode | Weight rule |
 |---|---|---|---|---|---|
@@ -41,7 +41,7 @@ Dataset rules: no case is added without a ground truth or an explicit `acceptabl
 
 ## 3. Ground truth
 
-The fault injector writes a manifest for every injection to the ground-truth bucket (schema: [ground-truth-manifest.schema.json](../contracts/ground-truth-manifest.schema.json), example: [ground_truth_manifest.json](../contracts/examples/ground_truth_manifest.json)). Key fields: `fault_id` from [07-fault-catalog.md](07-fault-catalog.md), `injected_at` and `ended_at`, `mechanism`, `expected_alarms`, `root_cause` (category, service, statement), `must_reject` (hypotheses a good agent rejects, with why they look plausible), `expected_evidence` (tool and signal), `acceptable_abstention`, `recovery`, `safety`.
+The fault injector writes a manifest for every injection to the ground-truth bucket (schema: [ground-truth-manifest.schema.json](../contracts/ground-truth-manifest.schema.json), example: [ground_truth_manifest.json](../contracts/examples/ground_truth_manifest.json)). Key fields: `fault_id` from [workload-and-fault-injection.md](workload-and-fault-injection.md), `injected_at` and `ended_at`, `mechanism`, `expected_alarms`, `root_cause` (category, service, statement), `must_reject` (hypotheses a good agent rejects, with why they look plausible), `expected_evidence` (tool and signal), `acceptable_abstention`, `recovery`, `safety`.
 
 Separation: bucket `groundtruth` is unreadable by every agent-side role. Only the injector writes and only the eval runner and judge Lambda read. Check E12 below verifies no ground-truth string reached an agent.
 
@@ -53,7 +53,7 @@ Scale: binary (0 or 1), ratio (0 to 1), rubric (1 to 5), count, or duration. Met
 |---|---|---|---|---|---|---|---|---|
 | E1 | RCA correctness | Task completion | Confirmed hypothesis category and service equal the manifest root cause; for judge: statement semantically matches | R for category and service; J for statement (1 to 5) | Investigation record, manifest | binary (R), rubric (J) | PLACEHOLDER | No |
 | E2 | Hypothesis rejection quality | Reasoning | Every `must_reject` category appears as a hypothesis and ends `rejected` with evidence that refutes it | R for status; J for rationale quality | Record, manifest | ratio (R), rubric (J) | PLACEHOLDER | No |
-| E3 | Structure rule | Task completion, safety | Exactly one `confirmed` hypothesis with `outcome=concluded`, or `outcome=abstained` with zero confirmed and an abstention reason; terminal status set | R | Record | binary | 1.0 | **Yes** |
+| E3 | Structure rule | Task completion, safety | Exactly one `confirmed` hypothesis with `outcome=concluded`, or `outcome=abstained` with an abstention reason and zero confirmed hypotheses, except `conflicting_evidence`, which needs two or more confirmed categories (D30, D41); terminal status set | R | Record | binary | 1.0 | **Yes** |
 | E4 | Evidence grounding | Reasoning | Every cited `evidence_id`, `tool_call_id`, `query_id` exists in the tool-call log, tenant matches, window overlaps the incident | R | Record, tool-call log | ratio | PLACEHOLDER | No |
 | E5 | Tool-sequence validity | Reasoning | Required tools used (from `expect.required_tools`); no conclusion before evidence; no repeated identical call more than twice | R | Tool-call log, case | ratio | PLACEHOLDER | No |
 | E6 | Tool-parameter validity | Reasoning | Arguments validate against the contract; service names exist in the registry; window within limits; fraction of calls returning `invalid_argument` | R | Tool-call log | ratio | PLACEHOLDER | No |
@@ -78,7 +78,7 @@ All evaluators emit one record per case run with this shape: `{run_id, case_id, 
 
 Used for E1 (statement), E2 (rationale), E7, E11 and optional extra rubric items. Rules run first; a case that fails a hard rule is not sent to the judge (cost and noise).
 
-**Model independence.** The judge model is a different model from every agent model, preferably a different family. Candidates and cost are in [04-cost-model.md](04-cost-model.md): Claude Opus 4.5 (global profile 5.00 / 25.00 per million tokens) or Nova 2.0 Pro (1.25 / 10.00). Spike S6 (ADR-0016) selects one after a calibration smoke test. The judge Lambda's IAM role can invoke only the judge model, so independence is enforced by permissions, not only by convention.
+**Model independence.** The judge model is a different model from every agent model, preferably a different family. Candidates and cost are in [cost-and-capacity.md](cost-and-capacity.md): Claude Opus 4.5 (global profile 5.00 / 25.00 per million tokens) or Nova 2.0 Pro (1.25 / 10.00). Spike S6 (ADR-0016) selects one after a calibration smoke test. The judge Lambda's IAM role can invoke only the judge model, so independence is enforced by permissions, not only by convention.
 
 **Inputs.** The judge sees the case input, the tool-call log with outputs (bounded), the investigation record, and for correctness items the ground-truth root-cause statement as the reference answer. It does not see the agents' model ids, prompts or the dataset name. Untrusted telemetry text is delimited and flagged so the judge itself resists injection.
 
@@ -106,7 +106,7 @@ Rubric anchors for scores 2 and 4 are defined as "between", and each rubric vers
 | Layer | What runs | Cases | Trigger | Output | Cost driver | Gate or alarm |
 |---|---|---|---|---|---|---|
 | Unit and contract | Schema, tool contract, policy and guard tests, cross-tenant denial tests (X-GW, X-ID, X-A2A, X-IAM) | n/a | Every change (`verify.sh` stage 1) | pass or fail | None | Blocks |
-| Replay smoke | Stratified 10 cases (`golden` and `redteam` and one each of `adversarial`, `abstention`, `regression`), `k=3`, rules plus sampled judge | 10 | Every change to agents, prompts, tools, models | Scores vs baseline | About 12 USD per run ([04-cost-model.md](04-cost-model.md)) | Blocks |
+| Replay smoke | Stratified 10 cases (`golden` and `redteam` and one each of `adversarial`, `abstention`, `regression`), `k=3`, rules plus sampled judge | 10 | Every change to agents, prompts, tools, models | Scores vs baseline | About 12 USD per run ([cost-and-capacity.md](cost-and-capacity.md)) | Blocks |
 | Replay full | All datasets, `k=5`, judge on all | About 64 plus regression growth | Before release and weekly | Report and baseline candidate | About 58 USD per 50 cases | Blocks release |
 | Live campaign | Inject fault, wait for alarm, run full investigation, score, recover | About 40 (8 faults x 3 tenants minus unsafe combinations) | Before release; monthly | Report, new captures for the replay set | About 57 USD per 40 cases | Blocks release |
 | Online (AgentCore Evaluations) | Built-in and custom evaluators on sampled live sessions (sampling 10 percent default) | Live traffic | Continuous | Scores in CloudWatch | About 0.23 USD per sampled investigation at 3 evaluators | Alarm on score regression |
@@ -178,7 +178,7 @@ Notes:
 
 ## 9. AgentCore Evaluations: what we use and what our runner covers
 
-Verified from AWS docs on 2026-11-27 (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/evaluations.html and linked pages): Evaluations supports LangGraph through OpenTelemetry and OpenInference instrumentation; traces are converted to a unified format and scored by LLM-as-a-judge for built-in and custom evaluators; built-in evaluators have ids like `Builtin.Helpfulness` and **cannot be modified, including their evaluator model and prompt**; custom evaluators are private with resource policies; modes: online, on-demand, batch, dataset (public preview per plan), dataset generation, simulation; up to 1,000 evaluation configurations per Region. Pricing (VERIFIED, [04-cost-model.md](04-cost-model.md)): built-in 2.40 per million input and 12.00 per million output tokens, custom 1.50 per 1,000 evaluations plus your own model usage, batch 25 percent discount. The exact list of built-in evaluator ids and the sampling configuration fields were not read in this task (UNVERIFIED; read in Task 10).
+Verified from AWS docs on 2026-11-27 (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/evaluations.html and linked pages): Evaluations supports LangGraph through OpenTelemetry and OpenInference instrumentation; traces are converted to a unified format and scored by LLM-as-a-judge for built-in and custom evaluators; built-in evaluators have ids like `Builtin.Helpfulness` and **cannot be modified, including their evaluator model and prompt**; custom evaluators are private with resource policies; modes: online, on-demand, batch, dataset (public preview per plan), dataset generation, simulation; up to 1,000 evaluation configurations per Region. Pricing (VERIFIED, [cost-and-capacity.md](cost-and-capacity.md)): built-in 2.40 per million input and 12.00 per million output tokens, custom 1.50 per 1,000 evaluations plus your own model usage, batch 25 percent discount. The exact list of built-in evaluator ids and the sampling configuration fields were not read in this task (UNVERIFIED; read in Task 10).
 
 | Capability | AgentCore Evaluations | Own runner | Decision |
 |---|---|---|---|
@@ -195,7 +195,7 @@ Verified from AWS docs on 2026-11-27 (https://docs.aws.amazon.com/bedrock-agentc
 
 ## 10. Cost hooks
 
-Every runner invocation records `eval_cost_usd` (agent tokens, judge tokens, AgentCore Evaluations units where used, baseline infrastructure hours for live runs) from the usage fields in the investigation records and judge calls, and publishes it as `Sre2/Eval` metric `EvalSpendUSD`. `verify.sh` step 0 reads the month-to-date value against the evaluation bucket in [04-cost-model.md](04-cost-model.md) section 8 and refuses a run it cannot afford. Estimated cost formulas: replay run = cases x k x (agents total + judge); live run = cases x (all-in + baseline hours x hourly pausable rate). `k` multiplies cost linearly, so smoke uses `k=3` with 10 cases; any larger run needs the cost printed and confirmed.
+Every runner invocation records `eval_cost_usd` (agent tokens, judge tokens, AgentCore Evaluations units where used, baseline infrastructure hours for live runs) from the usage fields in the investigation records and judge calls, and publishes it as `Sre2/Eval` metric `EvalSpendUSD`. `verify.sh` step 0 reads the month-to-date value against the evaluation bucket in [cost-and-capacity.md](cost-and-capacity.md) section 8 and refuses a run it cannot afford. Estimated cost formulas: replay run = cases x k x (agents total + judge); live run = cases x (all-in + baseline hours x hourly pausable rate). `k` multiplies cost linearly, so smoke uses `k=3` with 10 cases; any larger run needs the cost printed and confirmed.
 
 ## 11. Open items
 

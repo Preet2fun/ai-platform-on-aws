@@ -1,0 +1,130 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: SRE v2 container registry - ECR repositories with scan on push, immutable tags and lifecycle limits (deployment-lifecycle.md section 7).
+
+Parameters:
+  Env:
+    Type: String
+    Default: dev
+
+Resources:
+  StorefrontRepo:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "sre2-${Env}-storefront"
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EncryptionConfiguration: { EncryptionType: KMS, KmsKey: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"keep last 10 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: registry }, { Key: service, Value: storefront }]
+
+  InventoryRepo:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "sre2-${Env}-inventory"
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EncryptionConfiguration: { EncryptionType: KMS, KmsKey: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"keep last 10 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: registry }, { Key: service, Value: inventory }]
+
+  WorkerRepo:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "sre2-${Env}-worker"
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EncryptionConfiguration: { EncryptionType: KMS, KmsKey: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"keep last 10 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: registry }, { Key: service, Value: worker }]
+
+  LoadgenRepo:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "sre2-${Env}-loadgen"
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EncryptionConfiguration: { EncryptionType: KMS, KmsKey: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"keep last 10 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: registry }, { Key: service, Value: loadgen }]
+  AgentTelemetryRepo:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "sre2-${Env}-agent-telemetry"
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EncryptionConfiguration: { EncryptionType: KMS, KmsKey: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"keep last 10 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: registry }, { Key: service, Value: agent-telemetry }]
+
+  AgentChangeRepo:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "sre2-${Env}-agent-change"
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EncryptionConfiguration: { EncryptionType: KMS, KmsKey: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"keep last 10 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: registry }, { Key: service, Value: agent-change }]
+
+  AgentProposalRepo:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "sre2-${Env}-agent-proposal"
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EncryptionConfiguration: { EncryptionType: KMS, KmsKey: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"keep last 10 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: registry }, { Key: service, Value: agent-proposal }]
+
+  AgentInvestigatorRepo:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "sre2-${Env}-agent-investigator"
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EncryptionConfiguration: { EncryptionType: KMS, KmsKey: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"keep last 10 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: registry }, { Key: service, Value: agent-investigator }]
+
+  AgentSupervisorRepo:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "sre2-${Env}-agent-supervisor"
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EncryptionConfiguration: { EncryptionType: KMS, KmsKey: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"keep last 10 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: registry }, { Key: service, Value: agent-supervisor }]
+
+Outputs:
+  StorefrontRepoUri: { Value: !GetAtt StorefrontRepo.RepositoryUri, Export: { Name: !Sub "sre2-${Env}-StorefrontRepoUri" } }
+  InventoryRepoUri: { Value: !GetAtt InventoryRepo.RepositoryUri, Export: { Name: !Sub "sre2-${Env}-InventoryRepoUri" } }
+  WorkerRepoUri: { Value: !GetAtt WorkerRepo.RepositoryUri, Export: { Name: !Sub "sre2-${Env}-WorkerRepoUri" } }
+  LoadgenRepoUri: { Value: !GetAtt LoadgenRepo.RepositoryUri, Export: { Name: !Sub "sre2-${Env}-LoadgenRepoUri" } }

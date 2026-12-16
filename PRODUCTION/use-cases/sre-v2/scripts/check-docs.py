@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Documentation checks for sre-v2 (standard library only).
 
-    python3 docs/check-docs.py            # run from the sre-v2 folder or anywhere
+    python3 scripts/check-docs.py           # run from the sre-v2 folder or anywhere
 
-Checks over every *.md under sre-v2 (excluding _from-v1):
+Checks over every *.md under sre-v2 (excluding _from-v1 and archive):
   1. relative links resolve to a file or folder, and #anchors exist in markdown targets
   2. every document except READMEs of scaffold folders has a status header line
   3. tables have the same number of columns in every row
@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = [p for p in ROOT.rglob("*.md") if "_from-v1" not in p.parts]
+FILES = [p for p in ROOT.rglob("*.md") if "_from-v1" not in p.parts and "archive" not in p.parts and "runbooks" not in p.parts and "prompt" not in p.parts]  # runbooks are data (front matter checked by ingest_runbooks.py); agent prompts are model input
 errors: list[str] = []
 
 

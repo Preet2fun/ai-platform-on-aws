@@ -1,0 +1,182 @@
+[
+  {
+    "run_id": "run-5817f851a780",
+    "fault_id": "F-06",
+    "tenant": "tenant-c",
+    "category": "bad_config",
+    "injected_at": "2026-12-08T06:13:43Z",
+    "recovered_at": "2026-12-08T06:23:46Z",
+    "time_to_first_expected_alarm_s": 244,
+    "expected_fired": [
+      "sre2-dev-tenant-c-storefront-error-rate"
+    ],
+    "expected_not_fired": [],
+    "unexpected_fired": [
+      "sre2-dev-tenant-a-inventory-latency-p99",
+      "sre2-dev-tenant-b-inventory-latency-p99",
+      "sre2-dev-tenant-b-storefront-latency-p99",
+      "sre2-dev-tenant-c-storefront-latency-p99"
+    ],
+    "back_to_ok_after_recovery_s": 241,
+    "ledger_records": [
+      "configuration checkout_timeout_ms changed"
+    ],
+    "change_marker_expected": "tenant configuration checkout_timeout_ms changed",
+    "verified": true
+  },
+  {
+    "run_id": "run-3b7610ea0049",
+    "fault_id": "F-02",
+    "tenant": "all",
+    "category": "dependency_failure",
+    "injected_at": "2026-12-08T06:35:26Z",
+    "recovered_at": "2026-12-08T06:50:49Z",
+    "time_to_first_expected_alarm_s": 154,
+    "expected_fired": [
+      "sre2-dev-tenant-a-inventory-latency-p99",
+      "sre2-dev-tenant-a-storefront-latency-p99",
+      "sre2-dev-tenant-b-inventory-latency-p99",
+      "sre2-dev-tenant-b-storefront-latency-p99",
+      "sre2-dev-tenant-c-inventory-latency-p99",
+      "sre2-dev-tenant-c-storefront-latency-p99"
+    ],
+    "expected_not_fired": [],
+    "unexpected_fired": [
+      "sre2-dev-tenant-a-storefront-error-rate",
+      "sre2-dev-tenant-b-storefront-error-rate",
+      "sre2-dev-tenant-c-storefront-error-rate"
+    ],
+    "back_to_ok_after_recovery_s": 238,
+    "ledger_records": [],
+    "change_marker_expected": null,
+    "verified": true
+  },
+  {
+    "run_id": "run-f9d8a877055c",
+    "fault_id": "F-01",
+    "tenant": "all",
+    "category": "bad_deploy",
+    "injected_at": "2026-12-08T07:10:53Z",
+    "recovered_at": "2026-12-08T07:16:17Z",
+    "time_to_first_expected_alarm_s": 187,
+    "expected_fired": [
+      "sre2-dev-tenant-a-storefront-latency-p99",
+      "sre2-dev-tenant-b-storefront-latency-p99",
+      "sre2-dev-tenant-c-storefront-latency-p99"
+    ],
+    "expected_not_fired": [],
+    "unexpected_fired": [],
+    "back_to_ok_after_recovery_s": 330,
+    "ledger_records": [
+      "storefront deployment in progress",
+      "deploy of storefront: sre2-dev-storefront:3 to sre2-dev-storefront:5",
+      "storefront deployment completed"
+    ],
+    "change_marker_expected": "deploy of storefront to a new task definition revision",
+    "verified": true
+  },
+  {
+    "run_id": "run-bc1eb5c2b8e2",
+    "fault_id": "F-07",
+    "tenant": "all",
+    "category": "queue_backlog",
+    "injected_at": "2026-12-08T07:43:49Z",
+    "recovered_at": "2026-12-08T07:53:48Z",
+    "time_to_first_expected_alarm_s": 460,
+    "expected_fired": [
+      "sre2-dev-shared-worker-queue-age"
+    ],
+    "expected_not_fired": [],
+    "unexpected_fired": [
+      "sre2-dev-shared-storefront-unhealthy-hosts"
+    ],
+    "back_to_ok_after_recovery_s": 281,
+    "ledger_records": [
+      "worker desired count set to 0"
+    ],
+    "change_marker_expected": "worker desired count set to 0",
+    "verified": true
+  },
+  {
+    "run_id": "run-30057c408a0f",
+    "fault_id": "F-08",
+    "tenant": "all",
+    "category": "unhealthy_targets",
+    "injected_at": "2026-12-08T08:00:56Z",
+    "recovered_at": "2026-12-08T08:07:47Z",
+    "time_to_first_expected_alarm_s": 265,
+    "expected_fired": [
+      "sre2-dev-shared-storefront-unhealthy-hosts"
+    ],
+    "expected_not_fired": [],
+    "unexpected_fired": [],
+    "back_to_ok_after_recovery_s": 214,
+    "ledger_records": [
+      "target group health check for storefront changed"
+    ],
+    "change_marker_expected": "target group health check for storefront changed",
+    "verified": true
+  },
+  {
+    "run_id": "run-c430cb124811",
+    "fault_id": "F-04",
+    "tenant": "all",
+    "category": "resource_exhaustion",
+    "injected_at": "2026-12-08T08:13:43Z",
+    "recovered_at": "2026-12-08T08:30:57Z",
+    "time_to_first_expected_alarm_s": 879,
+    "expected_fired": [
+      "sre2-dev-shared-worker-memory"
+    ],
+    "expected_not_fired": [],
+    "unexpected_fired": [
+      "sre2-dev-shared-storefront-cpu",
+      "sre2-dev-tenant-a-storefront-latency-p99",
+      "sre2-dev-tenant-b-storefront-latency-p99",
+      "sre2-dev-tenant-c-storefront-latency-p99"
+    ],
+    "back_to_ok_after_recovery_s": null,
+    "ledger_records": [],
+    "change_marker_expected": null,
+    "verified": true
+  },
+  {
+    "run_id": "run-b5db6e648021",
+    "fault_id": "F-05",
+    "tenant": "all",
+    "category": "noisy_neighbor",
+    "injected_at": "2026-12-08T08:33:05Z",
+    "recovered_at": "2026-12-08T08:48:55Z",
+    "time_to_first_expected_alarm_s": 175,
+    "expected_fired": [
+      "sre2-dev-shared-storefront-cpu",
+      "sre2-dev-tenant-a-storefront-latency-p99",
+      "sre2-dev-tenant-b-storefront-latency-p99",
+      "sre2-dev-tenant-c-storefront-latency-p99"
+    ],
+    "expected_not_fired": [],
+    "unexpected_fired": [],
+    "back_to_ok_after_recovery_s": 300,
+    "ledger_records": [],
+    "change_marker_expected": null,
+    "verified": true
+  },
+  {
+    "run_id": "run-48d8aabcd4b0",
+    "fault_id": "F-03",
+    "tenant": "tenant-b",
+    "category": "bad_config",
+    "injected_at": "2026-12-08T09:02:55Z",
+    "recovered_at": "2026-12-08T09:12:10Z",
+    "time_to_first_expected_alarm_s": 406,
+    "expected_fired": [
+      "sre2-dev-tenant-b-storefront-error-rate"
+    ],
+    "expected_not_fired": [],
+    "unexpected_fired": [],
+    "back_to_ok_after_recovery_s": 211,
+    "ledger_records": [],
+    "change_marker_expected": null,
+    "verified": true
+  }
+]

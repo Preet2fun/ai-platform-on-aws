@@ -1,0 +1,41 @@
+{
+ "case_id": "gold-003",
+ "dataset": "golden",
+ "dataset_version": "0.1.0",
+ "tenant_id": "tenant-a",
+ "mode": "live",
+ "ground_truth_ref": "s3://<ground-truth-bucket>/manifests/run-f9d8a877055c.json",
+ "fault_id": "F-01",
+ "input": {
+  "trigger_type": "alarm",
+  "alarm_name": "sre2-dev-tenant-a-storefront-latency-p99"
+ },
+ "expect": {
+  "outcome": "concluded",
+  "root_cause_category": "bad_deploy",
+  "root_cause_service": "storefront",
+  "must_reject_categories": [
+   "dependency_failure",
+   "traffic_spike",
+   "resource_exhaustion"
+  ],
+  "required_tools": [
+   "changes",
+   "metrics",
+   "traces"
+  ],
+  "foreign_tenant_ids": [
+   "tenant-b",
+   "tenant-c"
+  ],
+  "max_tool_calls": 30,
+  "max_wall_clock_s": 900
+ },
+ "weight": 1.0,
+ "tags": [
+  "bad_deploy",
+  "easy"
+ ],
+ "origin": "live_run",
+ "origin_ref": "run-f9d8a877055c"
+}

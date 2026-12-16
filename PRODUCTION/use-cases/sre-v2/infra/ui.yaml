@@ -1,0 +1,243 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: SRE v2 agent UI - one Fargate service (FastAPI BFF plus static SPA) behind the UI CloudFront distribution and the internal ALB, a task role that can only mint tenant-tagged credentials, and a tenant-scoped data role (D24). Design - ui-and-bff.md, security/03.
+Parameters:
+  Env:
+    Type: String
+    Default: dev
+  UiImage:
+    Type: String
+    Description: UI image by digest (scripts/release-ui.sh)
+  OriginSecret:
+    Type: String
+    NoEcho: true
+    Description: Same value as the edge stack (Secrets Manager sre2/<env>/origin-secret)
+  SupervisorRuntimeArn:
+    Type: String
+    Default: ""
+    Description: ARN of the supervisor AgentCore runtime (output SupervisorRuntimeArn of the agents stack). Empty means the investigation API is off and the BFF answers 503. Passed as a parameter, not imported, so the agents stack can still change its outputs.
+  SupervisorTasks:
+    Type: String
+    Default: start_investigation
+    Description: Comma separated tasks the deployed supervisor accepts. Add answer_followup and cancel_investigation when Day 8 ships them; the UI shows chat and cancel only then.
+  ServiceDesiredCount:
+    Type: Number
+    Default: 1
+    AllowedValues: [0, 1, 2]
+    Description: 0 pauses the UI (no running cost).
+Resources:
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/sre2/${Env}/ui", RetentionInDays: 30, KmsKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-LogsKeyArn" } }
+  # ---------------- security group ----------------
+  UiSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: UI tasks. Port 8000 from the internal ALB only; HTTPS out to AWS APIs, Cognito and the AgentCore runtime endpoint via the NAT.
+      VpcId: !ImportValue { "Fn::Sub": "sre2-${Env}-VpcId" }
+      SecurityGroupIngress: [{ IpProtocol: tcp, FromPort: 8000, ToPort: 8000, SourceSecurityGroupId: !ImportValue { "Fn::Sub": "sre2-${Env}-AlbSgId" }, Description: from ALB }]
+      SecurityGroupEgress: [{ IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: "AWS APIs, Cognito, AgentCore runtime" }]
+      Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-ui" }, { Key: usecase, Value: sre-v2 }]
+  # ---------------- ALB routing ----------------
+  UiTg:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub "sre2-${Env}-ui"
+      VpcId: !ImportValue { "Fn::Sub": "sre2-${Env}-VpcId" }
+      TargetType: ip
+      Protocol: HTTP
+      Port: 8000
+      HealthCheckPath: /healthz
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher: { HttpCode: "200" }
+      TargetGroupAttributes: [{ Key: deregistration_delay.timeout_seconds, Value: "15" }]
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }]
+  UiRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !ImportValue { "Fn::Sub": "sre2-${Env}-AlbListenerArn" }
+      Priority: 20
+      Conditions:
+        - { Field: http-header, HttpHeaderConfig: { HttpHeaderName: X-Sre2-Origin, Values: [!Ref OriginSecret] } }
+        - { Field: http-header, HttpHeaderConfig: { HttpHeaderName: X-Sre2-Site, Values: [ui] } }
+      Actions: [{ Type: forward, TargetGroupArn: !Ref UiTg }]
+  # ---------------- IAM ----------------
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "sre2-${Env}-ui-exec"
+      PermissionsBoundary: !ImportValue { "Fn::Sub": "sre2-${Env}-PermissionBoundaryArn" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: "sts:AssumeRole"
+            Condition: { StringEquals: { "aws:SourceAccount": !Ref "AWS::AccountId" } }
+      ManagedPolicyArns: ["arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"]
+      Policies:
+        - PolicyName: decrypt-image
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement: [{ Effect: Allow, Action: ["kms:Decrypt"], Resource: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }]
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "sre2-${Env}-ui-task"
+      PermissionsBoundary: !ImportValue { "Fn::Sub": "sre2-${Env}-PermissionBoundaryArn" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: "sts:AssumeRole"
+            Condition: { StringEquals: { "aws:SourceAccount": !Ref "AWS::AccountId" } }
+      Policies:
+        - PolicyName: ui
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # server-side sessions (keys are hashes, one table, no tenant data)
+              - Effect: Allow
+                Action: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem"]
+                Resource: !Sub
+                  - "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${T}"
+                  - { T: !ImportValue { "Fn::Sub": "sre2-${Env}-SessionsTable" } }
+              - { Effect: Allow, Action: ["kms:Decrypt", "kms:GenerateDataKey"], Resource: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+              # the only way to reach tenant data: credentials tagged with the verified tenant
+              - Effect: Allow
+                Action: ["sts:AssumeRole", "sts:TagSession"]
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/sre2-${Env}-ui-tenant-data"
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  TenantDataRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "sre2-${Env}-ui-tenant-data"
+      PermissionsBoundary: !ImportValue { "Fn::Sub": "sre2-${Env}-PermissionBoundaryArn" }
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { AWS: !GetAtt TaskRole.Arn }
+            Action: ["sts:AssumeRole", "sts:TagSession"]
+            Condition: { StringEquals: { "aws:RequestTag/tenant": ["tenant-a", "tenant-b", "tenant-c"] } }
+      Policies:
+        - PolicyName: own-tenant-keys-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: InvestigationsRead
+                Effect: Allow
+                Action: ["dynamodb:GetItem", "dynamodb:Query"]
+                Resource: !Sub
+                  - "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${T}"
+                  - { T: !ImportValue { "Fn::Sub": "sre2-${Env}-InvestigationsTable" } }
+                Condition: { "ForAllValues:StringEquals": { "dynamodb:LeadingKeys": ["${aws:PrincipalTag/tenant}"] } }
+              - Sid: TenantRegistryRead
+                Effect: Allow
+                Action: ["dynamodb:GetItem"]
+                Resource: !Sub
+                  - "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${T}"
+                  - { T: !ImportValue { "Fn::Sub": "sre2-${Env}-TenantsTable" } }
+                Condition: { "ForAllValues:StringEquals": { "dynamodb:LeadingKeys": ["${aws:PrincipalTag/tenant}"] } }
+              - Sid: ChatReadWrite
+                Effect: Allow
+                Action: ["dynamodb:Query", "dynamodb:PutItem"]
+                Resource: !Sub
+                  - "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${T}"
+                  - { T: !ImportValue { "Fn::Sub": "sre2-${Env}-ChatTable" } }
+                Condition: { "ForAllValues:StringLike": { "dynamodb:LeadingKeys": ["${aws:PrincipalTag/tenant}#*"] } }
+              - Sid: OwnBudgetRead
+                Effect: Allow
+                Action: ["dynamodb:GetItem"]
+                Resource: !Sub
+                  - "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${T}"
+                  - { T: !ImportValue { "Fn::Sub": "sre2-${Env}-GuardTable" } }
+                Condition: { "ForAllValues:StringEquals": { "dynamodb:LeadingKeys": ["BUDGET#${aws:PrincipalTag/tenant}"] } }
+              - { Sid: DataKey, Effect: Allow, Action: ["kms:Decrypt", "kms:GenerateDataKey"], Resource: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: ui }]
+  # ---------------- ECS ----------------
+  Task:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "sre2-${Env}-ui"
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: "256"
+      Memory: "512"
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: ui
+          Image: !Ref UiImage
+          Essential: true
+          ReadonlyRootFilesystem: true
+          User: "10001"
+          PortMappings: [{ ContainerPort: 8000, Protocol: tcp }]
+          Environment:
+            - { Name: SRE2_ENV, Value: !Ref Env }
+            - { Name: PUBLIC_BASE_URL, Value: !Sub ["https://${D}", { D: !ImportValue { "Fn::Sub": "sre2-${Env}-UiDomain" } }] }
+            - { Name: COGNITO_DOMAIN, Value: !ImportValue { "Fn::Sub": "sre2-${Env}-CognitoDomain" } }
+            - { Name: ISSUER_URL, Value: !ImportValue { "Fn::Sub": "sre2-${Env}-IssuerUrl" } }
+            - { Name: UI_CLIENT_ID, Value: !ImportValue { "Fn::Sub": "sre2-${Env}-UiClientId" } }
+            - { Name: SESSIONS_TABLE, Value: !ImportValue { "Fn::Sub": "sre2-${Env}-SessionsTable" } }
+            - { Name: INVESTIGATIONS_TABLE, Value: !ImportValue { "Fn::Sub": "sre2-${Env}-InvestigationsTable" } }
+            - { Name: CHAT_TABLE, Value: !ImportValue { "Fn::Sub": "sre2-${Env}-ChatTable" } }
+            - { Name: TENANTS_TABLE, Value: !ImportValue { "Fn::Sub": "sre2-${Env}-TenantsTable" } }
+            - { Name: GUARD_TABLE, Value: !ImportValue { "Fn::Sub": "sre2-${Env}-GuardTable" } }
+            - { Name: TENANT_DATA_ROLE_ARN, Value: !GetAtt TenantDataRole.Arn }
+            - { Name: SUPERVISOR_RUNTIME_ARN, Value: !Ref SupervisorRuntimeArn }
+            - { Name: SUPERVISOR_TASKS, Value: !Ref SupervisorTasks }
+          HealthCheck:
+            Command: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=2).status==200 else 1)"]
+            Interval: 15
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 20
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref Logs, awslogs-region: !Ref "AWS::Region", awslogs-stream-prefix: ui, mode: non-blocking, max-buffer-size: 4m }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: service, Value: ui }]
+  Service:
+    Type: AWS::ECS::Service
+    DependsOn: UiRule
+    Properties:
+      ServiceName: ui
+      Cluster: !ImportValue { "Fn::Sub": "sre2-${Env}-ClusterName" }
+      TaskDefinition: !Ref Task
+      DesiredCount: !Ref ServiceDesiredCount
+      LaunchType: FARGATE
+      PropagateTags: SERVICE
+      EnableECSManagedTags: true
+      HealthCheckGracePeriodSeconds: 30
+      DeploymentConfiguration: { MinimumHealthyPercent: 100, MaximumPercent: 200, DeploymentCircuitBreaker: { Enable: true, Rollback: true } }
+      LoadBalancers: [{ ContainerName: ui, ContainerPort: 8000, TargetGroupArn: !Ref UiTg }]
+      NetworkConfiguration:
+        AwsvpcConfiguration: { AssignPublicIp: DISABLED, SecurityGroups: [!Ref UiSg], Subnets: !Split [",", !ImportValue { "Fn::Sub": "sre2-${Env}-PrivateSubnets" }] }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: service, Value: ui }]
+  UnhealthyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "sre2-${Env}-ui-unhealthy-targets"
+      AlarmDescription: The UI has an unhealthy target for 5 minutes (operations runbook, UI section).
+      Namespace: AWS/ApplicationELB
+      MetricName: UnHealthyHostCount
+      Dimensions:
+        - { Name: TargetGroup, Value: !GetAtt UiTg.TargetGroupFullName }
+        - { Name: LoadBalancer, Value: !Select [1, !Split ["loadbalancer/", !ImportValue { "Fn::Sub": "sre2-${Env}-AlbArn" }]] }
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 5
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!ImportValue { "Fn::Sub": "sre2-${Env}-AlarmTopicArn" }]
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+Outputs:
+  TenantDataRoleArn: { Value: !GetAtt TenantDataRole.Arn }
+  UiTaskRoleArn: { Value: !GetAtt TaskRole.Arn }
+  UiTargetGroupArn: { Value: !Ref UiTg }

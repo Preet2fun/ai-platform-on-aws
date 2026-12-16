@@ -1,0 +1,429 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: SRE v2 identity - Cognito user pool (Essentials), resource server, app and machine clients, tenant groups, pre-token Lambda. Okta and Entra identity providers are added when their details arrive (identity-and-access.md section 2).
+
+Parameters:
+  Env:
+    Type: String
+    Default: dev
+  PreTokenCodeKey:
+    Type: String
+    Description: S3 key in the artifacts bucket from scripts/package_lambda.py (for example lambda/pretoken-abc123.zip)
+  DomainPrefix:
+    Type: String
+    Default: sre2-dev-auth
+    Description: Cognito prefix domain. Must be globally unique in the region.
+  UiCallbackUrls:
+    Type: CommaDelimitedList
+    Default: "https://localhost/callback"
+    Description: Sign-in redirect URLs for the UI client. Set to the CloudFront UI name after the edge stack exists.
+  UiLogoutUrls:
+    Type: CommaDelimitedList
+    Default: "https://localhost/signed-out"
+  OktaIssuer:
+    Type: String
+    Default: ""
+    Description: Okta org URL (the issuer). Empty means no Okta provider.
+  OktaClientId:
+    Type: String
+    Default: ""
+    Description: Client id of the Okta OIDC web app (not secret).
+  OktaSecretName:
+    Type: String
+    Default: sre2/dev/okta-client-secret
+    Description: Secrets Manager secret (plain text) holding the Okta client secret, read at deploy time by a dynamic reference. It never appears in the template or in parameters.
+Conditions:
+  HasOkta: !And [!Not [!Equals [!Ref OktaIssuer, ""]], !Not [!Equals [!Ref OktaClientId, ""]]]
+
+Resources:
+  # ---------- pre-token Lambda ----------
+  PreTokenRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "sre2-${Env}-pretoken"
+      PermissionsBoundary: !ImportValue { "Fn::Sub": "sre2-${Env}-PermissionBoundaryArn" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }]
+      Policies:
+        - PolicyName: own-log-group-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["logs:CreateLogStream", "logs:PutLogEvents"]
+                Resource: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/sre2-${Env}-pretoken:*"
+        - PolicyName: read-tenant-registry
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["dynamodb:Scan"]
+                Resource: !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/sre2-${Env}-tenants"
+              - Effect: Allow
+                Action: ["kms:Decrypt", "kms:DescribeKey"]
+                Resource: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: identity }]
+  PreTokenLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/sre2-${Env}-pretoken"
+      RetentionInDays: 30
+      KmsKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-LogsKeyArn" }
+  PreTokenFn:
+    Type: AWS::Lambda::Function
+    DependsOn: PreTokenLogGroup
+    Properties:
+      FunctionName: !Sub "sre2-${Env}-pretoken"
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: handler.handler
+      Role: !GetAtt PreTokenRole.Arn
+      Timeout: 5
+      MemorySize: 256
+      Environment:
+        Variables:
+          TENANTS_TABLE: !Sub "sre2-${Env}-tenants"
+      Code:
+        S3Bucket: !ImportValue { "Fn::Sub": "sre2-${Env}-ArtifactsBucket" }
+        S3Key: !Ref PreTokenCodeKey
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: identity }]
+  PreTokenPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref PreTokenFn
+      Action: "lambda:InvokeFunction"
+      Principal: cognito-idp.amazonaws.com
+      SourceArn: !GetAtt UserPool.Arn
+  PreTokenErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "sre2-${Env}-pretoken-errors"
+      AlarmDescription: Pre-token Lambda errors mean users and machines get no tokens (RB-07).
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref PreTokenFn }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!ImportValue { "Fn::Sub": "sre2-${Env}-AlarmTopicArn" }]
+
+  # ---------- user pool ----------
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: !Sub "sre2-${Env}-pool"
+      UserPoolTier: ESSENTIALS
+      DeletionProtection: ACTIVE
+      AdminCreateUserConfig: { AllowAdminCreateUserOnly: true }
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      MfaConfiguration: OPTIONAL
+      EnabledMfas: [SOFTWARE_TOKEN_MFA]
+      AccountRecoverySetting:
+        RecoveryMechanisms: [{ Name: verified_email, Priority: 1 }]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          PasswordHistorySize: 5
+          TemporaryPasswordValidityDays: 3
+      Schema:
+        - { Name: groups, AttributeDataType: String, Mutable: true, Required: false, StringAttributeConstraints: { MinLength: "0", MaxLength: "2000" } }
+      LambdaConfig:
+        PreTokenGenerationConfig: { LambdaArn: !GetAtt PreTokenFn.Arn, LambdaVersion: V3_0 }
+      UserPoolTags: { usecase: sre-v2, env: !Ref Env, component: identity }
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Ref DomainPrefix
+      UserPoolId: !Ref UserPool
+      ManagedLoginVersion: 2
+
+  OktaProvider:
+    Type: AWS::Cognito::UserPoolIdentityProvider
+    Condition: HasOkta
+    Properties:
+      UserPoolId: !Ref UserPool
+      ProviderName: Okta                      # the registry maps this name to tenant-b; the pre-token Lambda never takes a tenant from the IdP
+      ProviderType: OIDC
+      ProviderDetails:
+        client_id: !Ref OktaClientId
+        client_secret: !Sub "{{resolve:secretsmanager:${OktaSecretName}:SecretString}}"
+        oidc_issuer: !Ref OktaIssuer
+        authorize_scopes: "openid email profile groups"
+        attributes_request_method: GET
+      AttributeMapping:
+        email: email
+        name: name
+        username: sub
+        custom:groups: groups
+  ResourceServer:
+    Type: AWS::Cognito::UserPoolResourceServer
+    Properties:
+      UserPoolId: !Ref UserPool
+      Identifier: sre-api
+      Name: sre-api
+      Scopes:
+        - { ScopeName: "investigate:start", ScopeDescription: "Start an investigation" }
+        - { ScopeName: "investigate:read", ScopeDescription: "Read investigations" }
+        - { ScopeName: "investigate:chat", ScopeDescription: "Follow-up chat" }
+        - { ScopeName: "admin:tenant", ScopeDescription: "Tenant administration views" }
+        - { ScopeName: "tool:read-metrics", ScopeDescription: "metrics tool" }
+        - { ScopeName: "tool:read-logs", ScopeDescription: "logs tool" }
+        - { ScopeName: "tool:read-traces", ScopeDescription: "traces tool" }
+        - { ScopeName: "tool:read-changes", ScopeDescription: "changes, events, alarm context tools" }
+        - { ScopeName: "tool:read-runbooks", ScopeDescription: "runbooks tool" }
+
+  # ---------- clients ----------
+  UiClient:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: [ResourceServer, OktaProvider]      # CloudFormation ignores a dependency on a resource whose condition is false
+    Metadata:
+      cfn-lint: { config: { ignore_checks: [E3005] } }
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: app-ui
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email, profile, "sre-api/investigate:read", "sre-api/investigate:start", "sre-api/investigate:chat", "sre-api/admin:tenant", "sre-api/tool:read-metrics", "sre-api/tool:read-logs", "sre-api/tool:read-traces", "sre-api/tool:read-changes", "sre-api/tool:read-runbooks"]
+      CallbackURLs: !Ref UiCallbackUrls
+      LogoutURLs: !Ref UiLogoutUrls
+      SupportedIdentityProviders: !If [HasOkta, [COGNITO, Okta], [COGNITO]]
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 8
+      TokenValidityUnits: { AccessToken: minutes, IdToken: minutes, RefreshToken: hours }
+  UiLoginBranding:
+    Type: AWS::Cognito::ManagedLoginBranding      # without a branding style the managed login page answers "Login pages unavailable"
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientId: !Ref UiClient
+      UseCognitoProvidedValues: true
+  MachineClientA:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: ResourceServer
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: machine-tenant-a
+      GenerateSecret: true
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [client_credentials]
+      AllowedOAuthScopes: ["sre-api/investigate:start", "sre-api/tool:read-metrics", "sre-api/tool:read-logs", "sre-api/tool:read-traces", "sre-api/tool:read-changes", "sre-api/tool:read-runbooks"]
+      AccessTokenValidity: 60
+      TokenValidityUnits: { AccessToken: minutes }
+  MachineClientB:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: ResourceServer
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: machine-tenant-b
+      GenerateSecret: true
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [client_credentials]
+      AllowedOAuthScopes: ["sre-api/investigate:start", "sre-api/tool:read-metrics", "sre-api/tool:read-logs", "sre-api/tool:read-traces", "sre-api/tool:read-changes", "sre-api/tool:read-runbooks"]
+      AccessTokenValidity: 60
+      TokenValidityUnits: { AccessToken: minutes }
+  MachineClientC:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: ResourceServer
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: machine-tenant-c
+      GenerateSecret: true
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [client_credentials]
+      AllowedOAuthScopes: ["sre-api/investigate:start", "sre-api/tool:read-metrics", "sre-api/tool:read-logs", "sre-api/tool:read-traces", "sre-api/tool:read-changes", "sre-api/tool:read-runbooks"]
+      AccessTokenValidity: 60
+      TokenValidityUnits: { AccessToken: minutes }
+  EvalClient:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: ResourceServer
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: machine-eval
+      GenerateSecret: true
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [client_credentials]
+      AllowedOAuthScopes: ["sre-api/investigate:start", "sre-api/investigate:read", "sre-api/tool:read-metrics", "sre-api/tool:read-logs", "sre-api/tool:read-traces", "sre-api/tool:read-changes", "sre-api/tool:read-runbooks"]
+      AccessTokenValidity: 60
+      TokenValidityUnits: { AccessToken: minutes }
+
+  # ---------- per-agent machine clients (D29): one per tool-calling agent per tenant; secrets held by AgentCore Identity ----------
+  AgentClientTelemetryA:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: ResourceServer
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: agent-telemetry-tenant-a
+      GenerateSecret: true
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [client_credentials]
+      AllowedOAuthScopes: ["sre-api/tool:read-metrics", "sre-api/tool:read-logs", "sre-api/tool:read-traces"]
+      AccessTokenValidity: 15
+      TokenValidityUnits: { AccessToken: minutes }
+  AgentProviderTelemetryA:
+    Type: AWS::BedrockAgentCore::OAuth2CredentialProvider
+    Properties:
+      Name: !Sub "sre2-${Env}-telemetry-tenant-a"
+      CredentialProviderVendor: CustomOauth2
+      Oauth2ProviderConfigInput:
+        CustomOauth2ProviderConfig:
+          OauthDiscovery: { DiscoveryUrl: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}/.well-known/openid-configuration" }
+          ClientId: !Ref AgentClientTelemetryA
+          ClientSecret: !GetAtt AgentClientTelemetryA.ClientSecret
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  AgentClientTelemetryB:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: ResourceServer
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: agent-telemetry-tenant-b
+      GenerateSecret: true
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [client_credentials]
+      AllowedOAuthScopes: ["sre-api/tool:read-metrics", "sre-api/tool:read-logs", "sre-api/tool:read-traces"]
+      AccessTokenValidity: 15
+      TokenValidityUnits: { AccessToken: minutes }
+  AgentProviderTelemetryB:
+    Type: AWS::BedrockAgentCore::OAuth2CredentialProvider
+    Properties:
+      Name: !Sub "sre2-${Env}-telemetry-tenant-b"
+      CredentialProviderVendor: CustomOauth2
+      Oauth2ProviderConfigInput:
+        CustomOauth2ProviderConfig:
+          OauthDiscovery: { DiscoveryUrl: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}/.well-known/openid-configuration" }
+          ClientId: !Ref AgentClientTelemetryB
+          ClientSecret: !GetAtt AgentClientTelemetryB.ClientSecret
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  AgentClientTelemetryC:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: ResourceServer
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: agent-telemetry-tenant-c
+      GenerateSecret: true
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [client_credentials]
+      AllowedOAuthScopes: ["sre-api/tool:read-metrics", "sre-api/tool:read-logs", "sre-api/tool:read-traces"]
+      AccessTokenValidity: 15
+      TokenValidityUnits: { AccessToken: minutes }
+  AgentProviderTelemetryC:
+    Type: AWS::BedrockAgentCore::OAuth2CredentialProvider
+    Properties:
+      Name: !Sub "sre2-${Env}-telemetry-tenant-c"
+      CredentialProviderVendor: CustomOauth2
+      Oauth2ProviderConfigInput:
+        CustomOauth2ProviderConfig:
+          OauthDiscovery: { DiscoveryUrl: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}/.well-known/openid-configuration" }
+          ClientId: !Ref AgentClientTelemetryC
+          ClientSecret: !GetAtt AgentClientTelemetryC.ClientSecret
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  AgentClientChangeA:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: ResourceServer
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: agent-change-tenant-a
+      GenerateSecret: true
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [client_credentials]
+      AllowedOAuthScopes: ["sre-api/tool:read-changes", "sre-api/tool:read-runbooks"]
+      AccessTokenValidity: 15
+      TokenValidityUnits: { AccessToken: minutes }
+  AgentProviderChangeA:
+    Type: AWS::BedrockAgentCore::OAuth2CredentialProvider
+    Properties:
+      Name: !Sub "sre2-${Env}-change-tenant-a"
+      CredentialProviderVendor: CustomOauth2
+      Oauth2ProviderConfigInput:
+        CustomOauth2ProviderConfig:
+          OauthDiscovery: { DiscoveryUrl: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}/.well-known/openid-configuration" }
+          ClientId: !Ref AgentClientChangeA
+          ClientSecret: !GetAtt AgentClientChangeA.ClientSecret
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  AgentClientChangeB:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: ResourceServer
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: agent-change-tenant-b
+      GenerateSecret: true
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [client_credentials]
+      AllowedOAuthScopes: ["sre-api/tool:read-changes", "sre-api/tool:read-runbooks"]
+      AccessTokenValidity: 15
+      TokenValidityUnits: { AccessToken: minutes }
+  AgentProviderChangeB:
+    Type: AWS::BedrockAgentCore::OAuth2CredentialProvider
+    Properties:
+      Name: !Sub "sre2-${Env}-change-tenant-b"
+      CredentialProviderVendor: CustomOauth2
+      Oauth2ProviderConfigInput:
+        CustomOauth2ProviderConfig:
+          OauthDiscovery: { DiscoveryUrl: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}/.well-known/openid-configuration" }
+          ClientId: !Ref AgentClientChangeB
+          ClientSecret: !GetAtt AgentClientChangeB.ClientSecret
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  AgentClientChangeC:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: ResourceServer
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: agent-change-tenant-c
+      GenerateSecret: true
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [client_credentials]
+      AllowedOAuthScopes: ["sre-api/tool:read-changes", "sre-api/tool:read-runbooks"]
+      AccessTokenValidity: 15
+      TokenValidityUnits: { AccessToken: minutes }
+  AgentProviderChangeC:
+    Type: AWS::BedrockAgentCore::OAuth2CredentialProvider
+    Properties:
+      Name: !Sub "sre2-${Env}-change-tenant-c"
+      CredentialProviderVendor: CustomOauth2
+      Oauth2ProviderConfigInput:
+        CustomOauth2ProviderConfig:
+          OauthDiscovery: { DiscoveryUrl: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}/.well-known/openid-configuration" }
+          ClientId: !Ref AgentClientChangeC
+          ClientSecret: !GetAtt AgentClientChangeC.ClientSecret
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  # ---------- groups ----------
+  GroupPlatform: { Type: AWS::Cognito::UserPoolGroup, Properties: { UserPoolId: !Ref UserPool, GroupName: platform, Description: "Platform operator" } }
+  GroupAViewer: { Type: AWS::Cognito::UserPoolGroup, Properties: { UserPoolId: !Ref UserPool, GroupName: tenant-a-viewer } }
+  GroupAOperator: { Type: AWS::Cognito::UserPoolGroup, Properties: { UserPoolId: !Ref UserPool, GroupName: tenant-a-operator } }
+  GroupAAdmin: { Type: AWS::Cognito::UserPoolGroup, Properties: { UserPoolId: !Ref UserPool, GroupName: tenant-a-admin } }
+
+Outputs:
+  UserPoolId: { Value: !Ref UserPool, Export: { Name: !Sub "sre2-${Env}-UserPoolId" } }
+  UserPoolArn: { Value: !GetAtt UserPool.Arn, Export: { Name: !Sub "sre2-${Env}-UserPoolArn" } }
+  IssuerUrl: { Value: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}", Export: { Name: !Sub "sre2-${Env}-IssuerUrl" } }
+  CognitoDomain: { Value: !Sub "${DomainPrefix}.auth.${AWS::Region}.amazoncognito.com", Export: { Name: !Sub "sre2-${Env}-CognitoDomain" } }
+  UiClientId: { Value: !Ref UiClient, Export: { Name: !Sub "sre2-${Env}-UiClientId" } }
+  MachineClientAId: { Value: !Ref MachineClientA, Export: { Name: !Sub "sre2-${Env}-MachineClientAId" } }
+  MachineClientBId: { Value: !Ref MachineClientB, Export: { Name: !Sub "sre2-${Env}-MachineClientBId" } }
+  MachineClientCId: { Value: !Ref MachineClientC, Export: { Name: !Sub "sre2-${Env}-MachineClientCId" } }
+  EvalClientId: { Value: !Ref EvalClient, Export: { Name: !Sub "sre2-${Env}-EvalClientId" } }
+  AgentClientTelemetryAId: { Value: !Ref AgentClientTelemetryA }
+  AgentProviderTelemetryAArn: { Value: !GetAtt AgentProviderTelemetryA.CredentialProviderArn, Export: { Name: !Sub "sre2-${Env}-AgentProviderTelemetryAArn" } }
+  AgentClientTelemetryBId: { Value: !Ref AgentClientTelemetryB }
+  AgentProviderTelemetryBArn: { Value: !GetAtt AgentProviderTelemetryB.CredentialProviderArn, Export: { Name: !Sub "sre2-${Env}-AgentProviderTelemetryBArn" } }
+  AgentClientTelemetryCId: { Value: !Ref AgentClientTelemetryC }
+  AgentProviderTelemetryCArn: { Value: !GetAtt AgentProviderTelemetryC.CredentialProviderArn, Export: { Name: !Sub "sre2-${Env}-AgentProviderTelemetryCArn" } }
+  AgentClientChangeAId: { Value: !Ref AgentClientChangeA }
+  AgentProviderChangeAArn: { Value: !GetAtt AgentProviderChangeA.CredentialProviderArn, Export: { Name: !Sub "sre2-${Env}-AgentProviderChangeAArn" } }
+  AgentClientChangeBId: { Value: !Ref AgentClientChangeB }
+  AgentProviderChangeBArn: { Value: !GetAtt AgentProviderChangeB.CredentialProviderArn, Export: { Name: !Sub "sre2-${Env}-AgentProviderChangeBArn" } }
+  AgentClientChangeCId: { Value: !Ref AgentClientChangeC }
+  AgentProviderChangeCArn: { Value: !GetAtt AgentProviderChangeC.CredentialProviderArn, Export: { Name: !Sub "sre2-${Env}-AgentProviderChangeCArn" } }

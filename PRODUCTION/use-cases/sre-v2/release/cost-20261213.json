@@ -1,0 +1,229 @@
+{
+ "generated_at": "2026-12-13T07:34:14.526683+00:00",
+ "budget_usd": 1500.0,
+ "items": [
+  {
+   "item": "NAT gateway nat-0ce751014c1e94896",
+   "kind": "always-on",
+   "usd_per_hour": 0.05,
+   "hours_running": 253.3,
+   "usd_to_date": 12.67,
+   "note": "hours only; data processing 0.045 per GB not measured"
+  },
+  {
+   "item": "interface endpoint bedrock-agentcore",
+   "kind": "always-on",
+   "usd_per_hour": 0.01,
+   "hours_running": 47.7,
+   "usd_to_date": 0.48,
+   "note": "rate UNVERIFIED (D25)"
+  },
+  {
+   "item": "interface endpoint logs",
+   "kind": "always-on",
+   "usd_per_hour": 0.01,
+   "hours_running": 47.7,
+   "usd_to_date": 0.48,
+   "note": "rate UNVERIFIED (D25)"
+  },
+  {
+   "item": "interface endpoint bedrock-agentcore.gateway",
+   "kind": "always-on",
+   "usd_per_hour": 0.01,
+   "hours_running": 47.7,
+   "usd_to_date": 0.48,
+   "note": "rate UNVERIFIED (D25)"
+  },
+  {
+   "item": "interface endpoint xray",
+   "kind": "always-on",
+   "usd_per_hour": 0.01,
+   "hours_running": 47.7,
+   "usd_to_date": 0.48,
+   "note": "rate UNVERIFIED (D25)"
+  },
+  {
+   "item": "interface endpoint ecr.api",
+   "kind": "always-on",
+   "usd_per_hour": 0.01,
+   "hours_running": 47.7,
+   "usd_to_date": 0.48,
+   "note": "rate UNVERIFIED (D25)"
+  },
+  {
+   "item": "interface endpoint bedrock-runtime",
+   "kind": "always-on",
+   "usd_per_hour": 0.01,
+   "hours_running": 47.7,
+   "usd_to_date": 0.48,
+   "note": "rate UNVERIFIED (D25)"
+  },
+  {
+   "item": "interface endpoint sts",
+   "kind": "always-on",
+   "usd_per_hour": 0.01,
+   "hours_running": 47.7,
+   "usd_to_date": 0.48,
+   "note": "rate UNVERIFIED (D25)"
+  },
+  {
+   "item": "interface endpoint ecr.dkr",
+   "kind": "always-on",
+   "usd_per_hour": 0.01,
+   "hours_running": 47.7,
+   "usd_to_date": 0.48,
+   "note": "rate UNVERIFIED (D25)"
+  },
+  {
+   "item": "ALB sre2-dev-alb",
+   "kind": "always-on",
+   "usd_per_hour": 0.0305,
+   "hours_running": 238.3,
+   "usd_to_date": 7.27,
+   "note": "1 LCU assumed"
+  },
+  {
+   "item": "Fargate inventory x1",
+   "kind": "pausable",
+   "usd_per_hour": 0.00988,
+   "hours_running": 197.0,
+   "usd_to_date": 1.95,
+   "note": "since service creation at the current count (pauses not subtracted: upper bound)"
+  },
+  {
+   "item": "Fargate worker x0",
+   "kind": "pausable",
+   "usd_per_hour": 0.0,
+   "hours_running": 197.0,
+   "usd_to_date": 0.0,
+   "note": "since service creation at the current count (pauses not subtracted: upper bound)"
+  },
+  {
+   "item": "Fargate loadgen x1",
+   "kind": "pausable",
+   "usd_per_hour": 0.00988,
+   "hours_running": 196.9,
+   "usd_to_date": 1.94,
+   "note": "since service creation at the current count (pauses not subtracted: upper bound)"
+  },
+  {
+   "item": "Fargate ui x1",
+   "kind": "pausable",
+   "usd_per_hour": 0.00988,
+   "hours_running": 26.4,
+   "usd_to_date": 0.26,
+   "note": "since service creation at the current count (pauses not subtracted: upper bound)"
+  },
+  {
+   "item": "Fargate storefront x1",
+   "kind": "pausable",
+   "usd_per_hour": 0.00988,
+   "hours_running": 197.0,
+   "usd_to_date": 1.95,
+   "note": "since service creation at the current count (pauses not subtracted: upper bound)"
+  },
+  {
+   "item": "KMS key alias/sre2-dev-audit",
+   "kind": "always-on",
+   "usd_per_hour": 0.00137,
+   "hours_running": 257.3,
+   "usd_to_date": 0.35,
+   "note": ""
+  },
+  {
+   "item": "KMS key alias/sre2-dev-data",
+   "kind": "always-on",
+   "usd_per_hour": 0.00137,
+   "hours_running": 257.3,
+   "usd_to_date": 0.35,
+   "note": ""
+  },
+  {
+   "item": "KMS key alias/sre2-dev-logs",
+   "kind": "always-on",
+   "usd_per_hour": 0.00137,
+   "hours_running": 257.3,
+   "usd_to_date": 0.35,
+   "note": ""
+  },
+  {
+   "item": "KMS key alias/sre2-dev-secrets",
+   "kind": "always-on",
+   "usd_per_hour": 0.00137,
+   "hours_running": 257.3,
+   "usd_to_date": 0.35,
+   "note": ""
+  },
+  {
+   "item": "secret sre2/dev/origin-secret",
+   "kind": "always-on",
+   "usd_per_hour": 0.00055,
+   "hours_running": 238.5,
+   "usd_to_date": 0.13,
+   "note": ""
+  },
+  {
+   "item": "secret sre2/dev/workload-tenant-keys",
+   "kind": "always-on",
+   "usd_per_hour": 0.00055,
+   "hours_running": 198.5,
+   "usd_to_date": 0.11,
+   "note": ""
+  },
+  {
+   "item": "secret sre2/dev/ui-test-users",
+   "kind": "always-on",
+   "usd_per_hour": 0.00055,
+   "hours_running": 26.3,
+   "usd_to_date": 0.01,
+   "note": ""
+  },
+  {
+   "item": "32 CloudWatch alarms",
+   "kind": "always-on",
+   "usd_per_hour": 0.00438,
+   "hours_running": 264.0,
+   "usd_to_date": 1.16,
+   "note": "created over several days; priced from 11 days ago (upper bound)"
+  },
+  {
+   "item": "WAF web ACL sre2-dev-edge (6 rules)",
+   "kind": "always-on",
+   "usd_per_hour": 0.01507,
+   "hours_running": 240.0,
+   "usd_to_date": 3.62,
+   "note": "5 per ACL plus 1 per rule per month, UNVERIFIED; request charges 0.60 per million not measured"
+  }
+ ],
+ "run_rate_usd_per_hour": 0.2266,
+ "run_rate_usd_per_day": 5.44,
+ "run_rate_usd_per_month": 165.42,
+ "always_on_usd_per_day": 4.49,
+ "pausable_usd_per_day": 0.95,
+ "resource_usd_to_date_estimate": 36.31,
+ "investigations": {
+  "records": 17,
+  "cost_usd_estimate_sum": 0.0
+ },
+ "account_context": {
+  "window": "2026-12-01 to 2026-12-13",
+  "account_gross_usd": 442.93,
+  "account_net_after_credits_usd": 0.25,
+  "budget_sre2_total_actual_spend_usd": "0.0",
+  "budget_cost_filter": {
+   "TagKeyValue": [
+    "user:usecase$sre-v2"
+   ]
+  }
+ },
+ "estimated_total_to_date_usd": 36.31,
+ "share_of_budget_pct": 2.4,
+ "not_estimated": [
+  "CloudWatch log ingest and storage",
+  "NAT and CloudFront data transfer",
+  "WAF and CloudFront requests",
+  "Bedrock tokens outside recorded investigations (chat, test calls, evaluation)",
+  "Lambda, DynamoDB on-demand, AgentCore runtime and Gateway usage",
+  "Cognito monthly active users"
+ ]
+}

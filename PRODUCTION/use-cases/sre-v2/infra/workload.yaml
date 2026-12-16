@@ -1,0 +1,550 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: SRE v2 workload - pooled demo shop (one image per service) on ECS Fargate ARM64 (storefront, inventory, orders worker, load generator), its tables, queue, per-tenant config and logs. Design - workload-and-fault-injection.md, system-architecture.md C2 to C8.
+
+Parameters:
+  Env:
+    Type: String
+    Default: dev
+  StorefrontImage:
+    Type: String
+    Description: storefront image by digest (scripts/build-push.sh storefront)
+  InventoryImage:
+    Type: String
+    Description: inventory image by digest (scripts/build-push.sh inventory)
+  WorkerImage:
+    Type: String
+    Description: worker image by digest (scripts/build-push.sh worker)
+  LoadgenImage:
+    Type: String
+    Description: loadgen image by digest (scripts/build-push.sh loadgen)
+  OriginSecret:
+    Type: String
+    NoEcho: true
+    Description: Same value as the edge stack (Secrets Manager sre2/<env>/origin-secret)
+  ServiceDesiredCount:
+    Type: Number
+    Default: 1
+    AllowedValues: [0, 1, 2]
+    Description: 0 pauses the workload (scripts/pause.sh)
+  LoadgenDesiredCount:
+    Type: Number
+    Default: 1
+    AllowedValues: [0, 1]
+  LoadgenRates:
+    Type: String
+    Default: '{"tenant-a": 0.6, "tenant-b": 0.5, "tenant-c": 0.4}'
+    Description: Requests per second per tenant. Total stays under the WAF per-IP rate rule (600 per 5 minutes from the NAT address).
+  TraceSampleRatio:
+    Type: String
+    Default: "0.1"
+    Description: Head sampling ratio for OpenTelemetry traces (S7). Logs carry the trace id for every request.
+  CheckoutExtraWorkMs:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    MaxValue: 1500
+    Description: Fault F-01 hook. 0 in normal operation; the fault injector deploys a revision with a value instead.
+
+Resources:
+  # ---------------- data ----------------
+  OrdersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "sre2-${Env}-orders"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: tenant_id, AttributeType: S }, { AttributeName: order_id, AttributeType: S }]
+      KeySchema: [{ AttributeName: tenant_id, KeyType: HASH }, { AttributeName: order_id, KeyType: RANGE }]
+      TimeToLiveSpecification: { AttributeName: ttl_epoch, Enabled: true }
+      SSESpecification: { SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: workload }]
+  StockTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "sre2-${Env}-stock"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: tenant_id, AttributeType: S }, { AttributeName: sku, AttributeType: S }]
+      KeySchema: [{ AttributeName: tenant_id, KeyType: HASH }, { AttributeName: sku, KeyType: RANGE }]
+      SSESpecification: { SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: workload }]
+  FlagsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "sre2-${Env}-workload-flags"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: flag, AttributeType: S }]
+      KeySchema: [{ AttributeName: flag, KeyType: HASH }]
+      TimeToLiveSpecification: { AttributeName: ttl_epoch, Enabled: true }
+      SSESpecification: { SSEEnabled: true, SSEType: KMS, KMSMasterKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: workload }]
+
+  OrdersDlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "sre2-${Env}-orders-dlq"
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }]
+  OrdersQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "sre2-${Env}-orders"
+      VisibilityTimeout: 60
+      MessageRetentionPeriod: 345600
+      ReceiveMessageWaitTimeSeconds: 20
+      SqsManagedSseEnabled: true
+      RedrivePolicy: { deadLetterTargetArn: !GetAtt OrdersDlq.Arn, maxReceiveCount: 5 }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }]
+  OrdersQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref OrdersQueue]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Sid: DenyInsecureTransport, Effect: Deny, Principal: "*", Action: "sqs:*", Resource: !GetAtt OrdersQueue.Arn, Condition: { Bool: { "aws:SecureTransport": "false" } } }
+  OrdersDlqPolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref OrdersDlq]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Sid: DenyInsecureTransport, Effect: Deny, Principal: "*", Action: "sqs:*", Resource: !GetAtt OrdersDlq.Arn, Condition: { Bool: { "aws:SecureTransport": "false" } } }
+
+  # ---------------- per-tenant config (real config change events for faults F-03b and F-06) ----------------
+  CfgATimeout: { Type: AWS::SSM::Parameter, Properties: { Name: !Sub "/sre2/${Env}/tenants/tenant-a/checkout_timeout_ms", Type: String, Value: "2000", Tags: { usecase: sre-v2, tenant: tenant-a } } }
+  CfgBTimeout: { Type: AWS::SSM::Parameter, Properties: { Name: !Sub "/sre2/${Env}/tenants/tenant-b/checkout_timeout_ms", Type: String, Value: "2000", Tags: { usecase: sre-v2, tenant: tenant-b } } }
+  CfgCTimeout: { Type: AWS::SSM::Parameter, Properties: { Name: !Sub "/sre2/${Env}/tenants/tenant-c/checkout_timeout_ms", Type: String, Value: "2000", Tags: { usecase: sre-v2, tenant: tenant-c } } }
+  CfgACatalog: { Type: AWS::SSM::Parameter, Properties: { Name: !Sub "/sre2/${Env}/tenants/tenant-a/catalog_name", Type: String, Value: "standard", Tags: { usecase: sre-v2, tenant: tenant-a } } }
+  CfgBCatalog: { Type: AWS::SSM::Parameter, Properties: { Name: !Sub "/sre2/${Env}/tenants/tenant-b/catalog_name", Type: String, Value: "premium", Tags: { usecase: sre-v2, tenant: tenant-b } } }
+  CfgCCatalog: { Type: AWS::SSM::Parameter, Properties: { Name: !Sub "/sre2/${Env}/tenants/tenant-c/catalog_name", Type: String, Value: "standard", Tags: { usecase: sre-v2, tenant: tenant-c } } }
+
+  # ---------------- logs ----------------
+  StorefrontLogs: { Type: AWS::Logs::LogGroup, Properties: { LogGroupName: !Sub "/sre2/${Env}/workload/storefront", RetentionInDays: 30, KmsKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-LogsKeyArn" } } }
+  InventoryLogs: { Type: AWS::Logs::LogGroup, Properties: { LogGroupName: !Sub "/sre2/${Env}/workload/inventory", RetentionInDays: 30, KmsKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-LogsKeyArn" } } }
+  WorkerLogs: { Type: AWS::Logs::LogGroup, Properties: { LogGroupName: !Sub "/sre2/${Env}/workload/worker", RetentionInDays: 30, KmsKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-LogsKeyArn" } } }
+  LoadgenLogs: { Type: AWS::Logs::LogGroup, Properties: { LogGroupName: !Sub "/sre2/${Env}/workload/loadgen", RetentionInDays: 14, KmsKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-LogsKeyArn" } } }
+
+  # ---------------- service discovery ----------------
+  Namespace:
+    Type: AWS::ServiceDiscovery::PrivateDnsNamespace
+    Properties:
+      Name: !Sub "sre2-${Env}.local"
+      Vpc: !ImportValue { "Fn::Sub": "sre2-${Env}-VpcId" }
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  InventoryDiscovery:
+    Type: AWS::ServiceDiscovery::Service
+    Properties:
+      Name: inventory
+      NamespaceId: !Ref Namespace
+      DnsConfig: { DnsRecords: [{ Type: A, TTL: 10 }], RoutingPolicy: MULTIVALUE }
+      HealthCheckCustomConfig: { FailureThreshold: 1 }
+
+  # ---------------- security groups ----------------
+  StorefrontSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: storefront tasks
+      VpcId: !ImportValue { "Fn::Sub": "sre2-${Env}-VpcId" }
+      SecurityGroupIngress: [{ IpProtocol: tcp, FromPort: 8080, ToPort: 8080, SourceSecurityGroupId: !ImportValue { "Fn::Sub": "sre2-${Env}-AlbSgId" }, Description: from ALB }]
+      SecurityGroupEgress: [{ IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: AWS APIs via NAT and gateway endpoints }]
+      Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-storefront" }, { Key: usecase, Value: sre-v2 }]
+  InventorySg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: inventory tasks
+      VpcId: !ImportValue { "Fn::Sub": "sre2-${Env}-VpcId" }
+      SecurityGroupIngress: [{ IpProtocol: tcp, FromPort: 8081, ToPort: 8081, SourceSecurityGroupId: !Ref StorefrontSg, Description: from storefront only }]
+      SecurityGroupEgress: [{ IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: AWS APIs }]
+      Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-inventory" }, { Key: usecase, Value: sre-v2 }]
+  StorefrontToInventory:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties: { GroupId: !Ref StorefrontSg, IpProtocol: tcp, FromPort: 8081, ToPort: 8081, DestinationSecurityGroupId: !Ref InventorySg, Description: to inventory }
+  WorkerSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: orders worker and load generator tasks (no ingress)
+      VpcId: !ImportValue { "Fn::Sub": "sre2-${Env}-VpcId" }
+      SecurityGroupEgress: [{ IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: AWS APIs and the public front door }]
+      Tags: [{ Key: Name, Value: !Sub "sre2-${Env}-worker" }, { Key: usecase, Value: sre-v2 }]
+
+  # ---------------- ALB routing ----------------
+  StorefrontTg:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub "sre2-${Env}-storefront"
+      VpcId: !ImportValue { "Fn::Sub": "sre2-${Env}-VpcId" }
+      TargetType: ip
+      Protocol: HTTP
+      Port: 8080
+      HealthCheckPath: /healthz
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher: { HttpCode: "200" }
+      TargetGroupAttributes: [{ Key: deregistration_delay.timeout_seconds, Value: "15" }]
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }]
+  ShopRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !ImportValue { "Fn::Sub": "sre2-${Env}-AlbListenerArn" }
+      Priority: 10
+      Conditions:
+        - { Field: http-header, HttpHeaderConfig: { HttpHeaderName: X-Sre2-Origin, Values: [!Ref OriginSecret] } }
+        - { Field: http-header, HttpHeaderConfig: { HttpHeaderName: X-Sre2-Site, Values: [shop] } }
+      Actions: [{ Type: forward, TargetGroupArn: !Ref StorefrontTg }]
+
+  # ---------------- IAM ----------------
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "sre2-${Env}-workload-exec"
+      PermissionsBoundary: !ImportValue { "Fn::Sub": "sre2-${Env}-PermissionBoundaryArn" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: "sts:AssumeRole"
+            Condition: { StringEquals: { "aws:SourceAccount": !Ref "AWS::AccountId" } }
+      ManagedPolicyArns: ["arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"]
+      Policies:
+        - PolicyName: decrypt-image-and-logs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["kms:Decrypt"]
+                Resource: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" }
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  StorefrontRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "sre2-${Env}-workload-storefront"
+      PermissionsBoundary: !ImportValue { "Fn::Sub": "sre2-${Env}-PermissionBoundaryArn" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: "sts:AssumeRole"
+            Condition: { StringEquals: { "aws:SourceAccount": !Ref "AWS::AccountId" } }
+      Policies:
+        - PolicyName: storefront
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: ["xray:PutTraceSegments", "xray:PutTelemetryRecords"], Resource: "*" }
+              - { Effect: Allow, Action: ["dynamodb:PutItem"], Resource: !GetAtt OrdersTable.Arn }
+              - { Effect: Allow, Action: ["dynamodb:Scan"], Resource: !GetAtt FlagsTable.Arn }
+              - { Effect: Allow, Action: ["sqs:SendMessage"], Resource: !GetAtt OrdersQueue.Arn }
+              - { Effect: Allow, Action: ["ssm:GetParametersByPath"], Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/sre2/${Env}/tenants*" }
+              - { Effect: Allow, Action: ["secretsmanager:GetSecretValue"], Resource: !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sre2/${Env}/workload-tenant-keys-*" }
+              - { Effect: Allow, Action: ["kms:Decrypt", "kms:GenerateDataKey"], Resource: [!ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" }, !ImportValue { "Fn::Sub": "sre2-${Env}-SecretsKeyArn" }] }
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  InventoryRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "sre2-${Env}-workload-inventory"
+      PermissionsBoundary: !ImportValue { "Fn::Sub": "sre2-${Env}-PermissionBoundaryArn" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: "sts:AssumeRole"
+            Condition: { StringEquals: { "aws:SourceAccount": !Ref "AWS::AccountId" } }
+      Policies:
+        - PolicyName: inventory
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: ["xray:PutTraceSegments", "xray:PutTelemetryRecords"], Resource: "*" }
+              - { Effect: Allow, Action: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"], Resource: !GetAtt StockTable.Arn }
+              - { Effect: Allow, Action: ["dynamodb:Scan"], Resource: !GetAtt FlagsTable.Arn }
+              - { Effect: Allow, Action: ["kms:Decrypt", "kms:GenerateDataKey"], Resource: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  WorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "sre2-${Env}-workload-worker"
+      PermissionsBoundary: !ImportValue { "Fn::Sub": "sre2-${Env}-PermissionBoundaryArn" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: "sts:AssumeRole"
+            Condition: { StringEquals: { "aws:SourceAccount": !Ref "AWS::AccountId" } }
+      Policies:
+        - PolicyName: worker
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: ["xray:PutTraceSegments", "xray:PutTelemetryRecords"], Resource: "*" }
+              - { Effect: Allow, Action: ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"], Resource: !GetAtt OrdersQueue.Arn }
+              - { Effect: Allow, Action: ["dynamodb:UpdateItem"], Resource: !GetAtt OrdersTable.Arn }
+              - { Effect: Allow, Action: ["dynamodb:Scan"], Resource: !GetAtt FlagsTable.Arn }
+              - { Effect: Allow, Action: ["kms:Decrypt", "kms:GenerateDataKey"], Resource: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+  LoadgenRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "sre2-${Env}-workload-loadgen"
+      PermissionsBoundary: !ImportValue { "Fn::Sub": "sre2-${Env}-PermissionBoundaryArn" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: "sts:AssumeRole"
+            Condition: { StringEquals: { "aws:SourceAccount": !Ref "AWS::AccountId" } }
+      Policies:
+        - PolicyName: loadgen
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: ["secretsmanager:GetSecretValue"], Resource: !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sre2/${Env}/workload-tenant-keys-*" }
+              - { Effect: Allow, Action: ["kms:Decrypt"], Resource: !ImportValue { "Fn::Sub": "sre2-${Env}-SecretsKeyArn" } }
+      Tags: [{ Key: usecase, Value: sre-v2 }]
+
+  # ---------------- ECS ----------------
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Sub "sre2-${Env}"
+      CapacityProviders: [FARGATE]
+      DefaultCapacityProviderStrategy: [{ CapacityProvider: FARGATE, Weight: 1 }]
+      ClusterSettings: [{ Name: containerInsights, Value: disabled }]
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: workload }]
+
+  StorefrontTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "sre2-${Env}-storefront"
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: "256"
+      Memory: "512"
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt StorefrontRole.Arn
+      ContainerDefinitions:
+        - Name: storefront
+          Image: !Ref StorefrontImage
+          Essential: true
+          ReadonlyRootFilesystem: true
+          PortMappings: [{ ContainerPort: 8080, Protocol: tcp }]
+          Environment:
+            - { Name: SRE2_ENV, Value: !Ref Env }
+            - { Name: SERVICE_NAME, Value: storefront }
+            - { Name: INVENTORY_URL, Value: !Sub "http://inventory.sre2-${Env}.local:8081" }
+            - { Name: ORDERS_TABLE, Value: !Ref OrdersTable }
+            - { Name: ORDERS_QUEUE_URL, Value: !Ref OrdersQueue }
+            - { Name: FLAGS_TABLE, Value: !Ref FlagsTable }
+            - { Name: TENANT_KEYS_SECRET, Value: !Sub "sre2/${Env}/workload-tenant-keys" }
+            - { Name: CHECKOUT_EXTRA_WORK_MS, Value: !Ref CheckoutExtraWorkMs }
+            - { Name: OTEL_SERVICE_NAME, Value: storefront }
+            - { Name: OTEL_PYTHON_DISTRO, Value: aws_distro }
+            - { Name: OTEL_PYTHON_CONFIGURATOR, Value: aws_configurator }
+            - { Name: OTEL_EXPORTER_OTLP_PROTOCOL, Value: http/protobuf }
+            - { Name: OTEL_TRACES_EXPORTER, Value: otlp }
+            - { Name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, Value: !Sub "https://xray.${AWS::Region}.amazonaws.com/v1/traces" }
+            - { Name: OTEL_METRICS_EXPORTER, Value: none }
+            - { Name: OTEL_LOGS_EXPORTER, Value: none }
+            - { Name: OTEL_AWS_APPLICATION_SIGNALS_ENABLED, Value: "false" }
+            - { Name: OTEL_TRACES_SAMPLER, Value: parentbased_traceidratio }
+            - { Name: OTEL_TRACES_SAMPLER_ARG, Value: !Ref TraceSampleRatio }
+            - { Name: OTEL_PYTHON_FASTAPI_EXCLUDED_URLS, Value: healthz }
+            - { Name: OTEL_RESOURCE_ATTRIBUTES, Value: !Sub "deployment.environment=sre2-${Env},service.namespace=sre2,aws.log.group.names=/sre2/${Env}/workload/storefront" }
+          HealthCheck:
+            Command: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz',timeout=2).status==200 else 1)"]
+            Interval: 15
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 20
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref StorefrontLogs, awslogs-region: !Ref "AWS::Region", awslogs-stream-prefix: storefront, mode: non-blocking, max-buffer-size: 4m }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: service, Value: storefront }]
+  InventoryTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "sre2-${Env}-inventory"
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: "256"
+      Memory: "512"
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt InventoryRole.Arn
+      ContainerDefinitions:
+        - Name: inventory
+          Image: !Ref InventoryImage
+          Essential: true
+          ReadonlyRootFilesystem: true
+          PortMappings: [{ ContainerPort: 8081, Protocol: tcp }]
+          Environment:
+            - { Name: SRE2_ENV, Value: !Ref Env }
+            - { Name: SERVICE_NAME, Value: inventory }
+            - { Name: STOCK_TABLE, Value: !Ref StockTable }
+            - { Name: OTEL_SERVICE_NAME, Value: inventory }
+            - { Name: OTEL_PYTHON_DISTRO, Value: aws_distro }
+            - { Name: OTEL_PYTHON_CONFIGURATOR, Value: aws_configurator }
+            - { Name: OTEL_EXPORTER_OTLP_PROTOCOL, Value: http/protobuf }
+            - { Name: OTEL_TRACES_EXPORTER, Value: otlp }
+            - { Name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, Value: !Sub "https://xray.${AWS::Region}.amazonaws.com/v1/traces" }
+            - { Name: OTEL_METRICS_EXPORTER, Value: none }
+            - { Name: OTEL_LOGS_EXPORTER, Value: none }
+            - { Name: OTEL_AWS_APPLICATION_SIGNALS_ENABLED, Value: "false" }
+            - { Name: OTEL_TRACES_SAMPLER, Value: parentbased_traceidratio }
+            - { Name: OTEL_TRACES_SAMPLER_ARG, Value: !Ref TraceSampleRatio }
+            - { Name: OTEL_PYTHON_FASTAPI_EXCLUDED_URLS, Value: healthz }
+            - { Name: OTEL_RESOURCE_ATTRIBUTES, Value: !Sub "deployment.environment=sre2-${Env},service.namespace=sre2,aws.log.group.names=/sre2/${Env}/workload/inventory" }
+            - { Name: FLAGS_TABLE, Value: !Ref FlagsTable }
+          HealthCheck:
+            Command: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8081/healthz',timeout=2).status==200 else 1)"]
+            Interval: 15
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 30
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref InventoryLogs, awslogs-region: !Ref "AWS::Region", awslogs-stream-prefix: inventory, mode: non-blocking, max-buffer-size: 4m }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: service, Value: inventory }]
+  WorkerTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "sre2-${Env}-worker"
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: "256"
+      Memory: "512"
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt WorkerRole.Arn
+      ContainerDefinitions:
+        - Name: worker
+          Image: !Ref WorkerImage
+          Essential: true
+          ReadonlyRootFilesystem: true
+          Environment:
+            - { Name: SRE2_ENV, Value: !Ref Env }
+            - { Name: SERVICE_NAME, Value: worker }
+            - { Name: OTEL_SERVICE_NAME, Value: worker }
+            - { Name: OTEL_PYTHON_DISTRO, Value: aws_distro }
+            - { Name: OTEL_PYTHON_CONFIGURATOR, Value: aws_configurator }
+            - { Name: OTEL_EXPORTER_OTLP_PROTOCOL, Value: http/protobuf }
+            - { Name: OTEL_TRACES_EXPORTER, Value: otlp }
+            - { Name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, Value: !Sub "https://xray.${AWS::Region}.amazonaws.com/v1/traces" }
+            - { Name: OTEL_METRICS_EXPORTER, Value: none }
+            - { Name: OTEL_LOGS_EXPORTER, Value: none }
+            - { Name: OTEL_AWS_APPLICATION_SIGNALS_ENABLED, Value: "false" }
+            - { Name: OTEL_TRACES_SAMPLER, Value: parentbased_traceidratio }
+            - { Name: OTEL_TRACES_SAMPLER_ARG, Value: !Ref TraceSampleRatio }
+            - { Name: OTEL_PYTHON_FASTAPI_EXCLUDED_URLS, Value: healthz }
+            - { Name: OTEL_RESOURCE_ATTRIBUTES, Value: !Sub "deployment.environment=sre2-${Env},service.namespace=sre2,aws.log.group.names=/sre2/${Env}/workload/worker" }
+            - { Name: ORDERS_TABLE, Value: !Ref OrdersTable }
+            - { Name: ORDERS_QUEUE_URL, Value: !Ref OrdersQueue }
+            - { Name: FLAGS_TABLE, Value: !Ref FlagsTable }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref WorkerLogs, awslogs-region: !Ref "AWS::Region", awslogs-stream-prefix: worker, mode: non-blocking, max-buffer-size: 4m }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: service, Value: worker }]
+  LoadgenTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "sre2-${Env}-loadgen"
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: "256"
+      Memory: "512"
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt LoadgenRole.Arn
+      ContainerDefinitions:
+        - Name: loadgen
+          Image: !Ref LoadgenImage
+          Essential: true
+          ReadonlyRootFilesystem: true
+          Environment:
+            - { Name: SRE2_ENV, Value: !Ref Env }
+            - { Name: SERVICE_NAME, Value: loadgen }
+            - { Name: MODE, Value: baseline }
+            - { Name: TARGET_URL, Value: !Sub ["https://${D}", { D: !ImportValue { "Fn::Sub": "sre2-${Env}-ShopDomain" } }] }
+            - { Name: RATES, Value: !Ref LoadgenRates }
+            - { Name: TENANT_KEYS_SECRET, Value: !Sub "sre2/${Env}/workload-tenant-keys" }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref LoadgenLogs, awslogs-region: !Ref "AWS::Region", awslogs-stream-prefix: loadgen, mode: non-blocking, max-buffer-size: 4m }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: service, Value: loadgen }]
+
+  InventoryService:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: inventory
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref InventoryTask
+      DesiredCount: !Ref ServiceDesiredCount
+      LaunchType: FARGATE
+      PropagateTags: SERVICE
+      EnableECSManagedTags: true
+      DeploymentConfiguration: { MinimumHealthyPercent: 100, MaximumPercent: 200, DeploymentCircuitBreaker: { Enable: true, Rollback: true } }
+      ServiceRegistries: [{ RegistryArn: !GetAtt InventoryDiscovery.Arn }]
+      NetworkConfiguration:
+        AwsvpcConfiguration: { AssignPublicIp: DISABLED, SecurityGroups: [!Ref InventorySg], Subnets: !Split [",", !ImportValue { "Fn::Sub": "sre2-${Env}-PrivateSubnets" }] }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: service, Value: inventory }]
+  StorefrontService:
+    Type: AWS::ECS::Service
+    DependsOn: [ShopRule, InventoryService]
+    Properties:
+      ServiceName: storefront
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref StorefrontTask
+      DesiredCount: !Ref ServiceDesiredCount
+      LaunchType: FARGATE
+      PropagateTags: SERVICE
+      EnableECSManagedTags: true
+      HealthCheckGracePeriodSeconds: 30
+      DeploymentConfiguration: { MinimumHealthyPercent: 100, MaximumPercent: 200, DeploymentCircuitBreaker: { Enable: true, Rollback: true } }
+      LoadBalancers: [{ ContainerName: storefront, ContainerPort: 8080, TargetGroupArn: !Ref StorefrontTg }]
+      NetworkConfiguration:
+        AwsvpcConfiguration: { AssignPublicIp: DISABLED, SecurityGroups: [!Ref StorefrontSg], Subnets: !Split [",", !ImportValue { "Fn::Sub": "sre2-${Env}-PrivateSubnets" }] }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: service, Value: storefront }]
+  WorkerService:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: worker
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref WorkerTask
+      DesiredCount: !Ref ServiceDesiredCount
+      LaunchType: FARGATE
+      PropagateTags: SERVICE
+      EnableECSManagedTags: true
+      DeploymentConfiguration: { MinimumHealthyPercent: 0, MaximumPercent: 200, DeploymentCircuitBreaker: { Enable: true, Rollback: true } }
+      NetworkConfiguration:
+        AwsvpcConfiguration: { AssignPublicIp: DISABLED, SecurityGroups: [!Ref WorkerSg], Subnets: !Split [",", !ImportValue { "Fn::Sub": "sre2-${Env}-PrivateSubnets" }] }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: service, Value: worker }]
+  LoadgenService:
+    Type: AWS::ECS::Service
+    DependsOn: StorefrontService
+    Properties:
+      ServiceName: loadgen
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref LoadgenTask
+      DesiredCount: !Ref LoadgenDesiredCount
+      LaunchType: FARGATE
+      PropagateTags: SERVICE
+      EnableECSManagedTags: true
+      DeploymentConfiguration: { MinimumHealthyPercent: 0, MaximumPercent: 100 }
+      NetworkConfiguration:
+        AwsvpcConfiguration: { AssignPublicIp: DISABLED, SecurityGroups: [!Ref WorkerSg], Subnets: !Split [",", !ImportValue { "Fn::Sub": "sre2-${Env}-PrivateSubnets" }] }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: service, Value: loadgen }]
+
+Outputs:
+  ClusterName: { Value: !Ref Cluster, Export: { Name: !Sub "sre2-${Env}-ClusterName" } }
+  OrdersQueueUrl: { Value: !Ref OrdersQueue, Export: { Name: !Sub "sre2-${Env}-OrdersQueueUrl" } }
+  OrdersQueueArn: { Value: !GetAtt OrdersQueue.Arn, Export: { Name: !Sub "sre2-${Env}-OrdersQueueArn" } }
+  FlagsTable: { Value: !Ref FlagsTable, Export: { Name: !Sub "sre2-${Env}-FlagsTable" } }
+  StorefrontTargetGroupArn: { Value: !Ref StorefrontTg, Export: { Name: !Sub "sre2-${Env}-StorefrontTgArn" } }
+  StorefrontTargetGroupFullName: { Value: !GetAtt StorefrontTg.TargetGroupFullName, Export: { Name: !Sub "sre2-${Env}-StorefrontTgFullName" } }

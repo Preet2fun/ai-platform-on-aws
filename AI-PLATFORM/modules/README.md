@@ -14,13 +14,13 @@ Open the `.html` files in a browser (they use `assets/notes.css`).
 | 3 | Agent evaluation and decision engines | [module-03-agent-evaluation-decision-engines.html](module-03-agent-evaluation-decision-engines.html) | authored |
 | 4 | Multi-agent architectures | [module-04-multi-agent-architectures.html](module-04-multi-agent-architectures.html) | authored |
 | 5 | Domain-specific agent applications | [module-05-domain-specific-agents.html](module-05-domain-specific-agents.html) | authored |
-| 6 | Agent orchestration | - | pending |
-| 7 | Agent memory systems | - | pending |
-| 8 | Agent identity and access management | - | pending |
+| 6 | Agent orchestration | [module-06-agent-orchestration.html](module-06-agent-orchestration.html) | authored |
+| 7 | Agent memory systems | [module-07-agent-memory-systems.html](module-07-agent-memory-systems.html) | authored |
+| 8 | Agent identity and access management | [module-08-agent-identity-access-management.html](module-08-agent-identity-access-management.html) | authored |
 | 9 | Data pipelines and lineage | - | pending |
 | 10 | Agent exposure and integration | - | pending |
 | 11 | MLOps and development lifecycle | - | pending |
-| 12 | Security and observability | - | pending |
+| 12 | Security and observability | [module-12-security-and-observability.html](module-12-security-and-observability.html) | authored |
 | 13 | (to be provided) | - | pending |
 | 14 | (to be provided) | - | pending |
 

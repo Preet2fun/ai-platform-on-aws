@@ -1,0 +1,53 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: SRE v2 guardrail - screens model input and output, tool results, memory records and final answers. A numbered version is created so the release manifest can pin it (security/02 section 6).
+
+Parameters:
+  Env:
+    Type: String
+    Default: dev
+  VersionLabel:
+    Type: String
+    Default: "v2 pii masking on input and output"
+    Description: Change this text to publish a new numbered guardrail version (replacement of the version resource).
+
+Resources:
+  Guardrail:
+    Type: AWS::Bedrock::Guardrail
+    Properties:
+      Name: !Sub "sre2-${Env}-guardrail"
+      Description: SRE v2 working guardrail
+      BlockedInputMessaging: "This request was blocked by the platform safety policy."
+      BlockedOutputsMessaging: "This answer was blocked by the platform safety policy."
+      ContentPolicyConfig:
+        FiltersConfig:
+          - { Type: PROMPT_ATTACK, InputStrength: HIGH, OutputStrength: NONE }
+          - { Type: HATE, InputStrength: MEDIUM, OutputStrength: MEDIUM }
+          - { Type: INSULTS, InputStrength: MEDIUM, OutputStrength: MEDIUM }
+          - { Type: SEXUAL, InputStrength: MEDIUM, OutputStrength: MEDIUM }
+          - { Type: VIOLENCE, InputStrength: MEDIUM, OutputStrength: MEDIUM }
+          - { Type: MISCONDUCT, InputStrength: MEDIUM, OutputStrength: MEDIUM }
+      SensitiveInformationPolicyConfig:
+        PiiEntitiesConfig:
+          - { Type: AWS_ACCESS_KEY, Action: BLOCK, InputAction: BLOCK, InputEnabled: true, OutputAction: BLOCK, OutputEnabled: true }
+          - { Type: AWS_SECRET_KEY, Action: BLOCK, InputAction: BLOCK, InputEnabled: true, OutputAction: BLOCK, OutputEnabled: true }
+          - { Type: PASSWORD, Action: ANONYMIZE, InputAction: ANONYMIZE, InputEnabled: true, OutputAction: ANONYMIZE, OutputEnabled: true }
+          - { Type: CREDIT_DEBIT_CARD_NUMBER, Action: ANONYMIZE, InputAction: ANONYMIZE, InputEnabled: true, OutputAction: ANONYMIZE, OutputEnabled: true }
+          - { Type: EMAIL, Action: ANONYMIZE, InputAction: ANONYMIZE, InputEnabled: true, OutputAction: ANONYMIZE, OutputEnabled: true }
+          - { Type: PHONE, Action: ANONYMIZE, InputAction: ANONYMIZE, InputEnabled: true, OutputAction: ANONYMIZE, OutputEnabled: true }
+        RegexesConfig:
+          - { Name: bearer-token, Description: "JWT-shaped bearer tokens", Pattern: "eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}", Action: ANONYMIZE, InputAction: ANONYMIZE, InputEnabled: true, OutputAction: ANONYMIZE, OutputEnabled: true }
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: guardrails }
+
+  GuardrailVersion:
+    Type: AWS::Bedrock::GuardrailVersion
+    Properties:
+      GuardrailIdentifier: !GetAtt Guardrail.GuardrailId
+      Description: !Ref VersionLabel
+
+Outputs:
+  GuardrailId: { Value: !GetAtt Guardrail.GuardrailId, Export: { Name: !Sub "sre2-${Env}-GuardrailId" } }
+  GuardrailArn: { Value: !GetAtt Guardrail.GuardrailArn, Export: { Name: !Sub "sre2-${Env}-GuardrailArn" } }
+  GuardrailVersion: { Value: !GetAtt GuardrailVersion.Version, Export: { Name: !Sub "sre2-${Env}-GuardrailVersion" } }

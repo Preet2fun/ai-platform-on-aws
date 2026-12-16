@@ -1,0 +1,368 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: SRE v2 foundation - KMS keys, audit bucket (Object Lock), permission boundary, budget, alarm topic, log governor. Design - design-and-architecture/network-and-infrastructure.md section 5, security/02 sections 8 and 10.
+
+Parameters:
+  Env:
+    Type: String
+    Default: dev
+    AllowedPattern: "^[a-z][a-z0-9]{1,7}$"
+  AlertEmail:
+    Type: String
+    Description: Email for budget and alarm notifications (subscription must be confirmed by the owner).
+  BudgetLimitUsd:
+    Type: Number
+    Default: 1500
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+  AuditRetentionDays:
+    Type: Number
+    Default: 365
+    Description: Object Lock governance retention on the audit bucket.
+
+Resources:
+  # ---------------- KMS keys (security/02 section 8) ----------------
+  DataKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: !Sub "sre2-${Env} data (DynamoDB, S3 evidence)"
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AccountAdminNoDataUse
+            Effect: Allow
+            Principal: { AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root" }
+            Action: "kms:*"
+            Resource: "*"
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: foundation }
+  DataKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties: { AliasName: !Sub "alias/sre2-${Env}-data", TargetKeyId: !Ref DataKey }
+
+  LogsKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: !Sub "sre2-${Env} CloudWatch Logs"
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AccountAdmin
+            Effect: Allow
+            Principal: { AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root" }
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: AllowCloudWatchLogs
+            Effect: Allow
+            Principal: { Service: !Sub "logs.${AWS::Region}.amazonaws.com" }
+            Action: ["kms:Encrypt*", "kms:Decrypt*", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:Describe*"]
+            Resource: "*"
+            Condition:
+              ArnLike:
+                "kms:EncryptionContext:aws:logs:arn": !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:*"
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: foundation }
+  LogsKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties: { AliasName: !Sub "alias/sre2-${Env}-logs", TargetKeyId: !Ref LogsKey }
+
+  AuditKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: !Sub "sre2-${Env} audit bucket and model invocation log"
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AccountAdmin
+            Effect: Allow
+            Principal: { AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root" }
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: AllowBedrockInvocationLogging
+            Effect: Allow
+            Principal: { Service: bedrock.amazonaws.com }
+            Action: ["kms:GenerateDataKey", "kms:Decrypt"]
+            Resource: "*"
+            Condition:
+              StringEquals: { "aws:SourceAccount": !Ref "AWS::AccountId" }
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: foundation }
+  AuditKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties: { AliasName: !Sub "alias/sre2-${Env}-audit", TargetKeyId: !Ref AuditKey }
+
+  SecretsKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: !Sub "sre2-${Env} Secrets Manager"
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AccountAdmin
+            Effect: Allow
+            Principal: { AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root" }
+            Action: "kms:*"
+            Resource: "*"
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: foundation }
+  SecretsKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties: { AliasName: !Sub "alias/sre2-${Env}-secrets", TargetKeyId: !Ref SecretsKey }
+
+  # ---------------- Audit bucket (Object Lock, governance mode) ----------------
+  AuditBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "sre2-${Env}-audit-${AWS::AccountId}-${AWS::Region}"
+      ObjectLockEnabled: true
+      ObjectLockConfiguration:
+        ObjectLockEnabled: Enabled
+        Rule:
+          DefaultRetention: { Mode: GOVERNANCE, Days: !Ref AuditRetentionDays }
+      VersioningConfiguration: { Status: Enabled }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault: { SSEAlgorithm: "aws:kms", KMSMasterKeyID: !GetAtt AuditKey.Arn }
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      OwnershipControls: { Rules: [{ ObjectOwnership: BucketOwnerEnforced }] }
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: foundation }
+  AuditBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref AuditBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt AuditBucket.Arn, !Sub "${AuditBucket.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+          - Sid: AllowBedrockInvocationLogs
+            Effect: Allow
+            Principal: { Service: bedrock.amazonaws.com }
+            Action: "s3:PutObject"
+            Resource: !Sub "${AuditBucket.Arn}/model-invocation-logs/*"
+            Condition:
+              StringEquals: { "aws:SourceAccount": !Ref "AWS::AccountId" }
+              ArnLike: { "aws:SourceArn": !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:*" }
+
+  # ---------------- Permission boundary (security/02 M-32) ----------------
+  AgentPermissionBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub "sre2-${Env}-permission-boundary"
+      Description: Ceiling for agent, tool, trigger and fault-injector roles. Denies IAM, organization, account and audit-trail administration.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: CeilingAllowAll
+            Effect: Allow
+            Action: "*"
+            Resource: "*"
+          - Sid: DenyIamAdministration
+            Effect: Deny
+            Action:
+              - "iam:CreateUser"
+              - "iam:CreateAccessKey"
+              - "iam:CreateLoginProfile"
+              - "iam:UpdateLoginProfile"
+              - "iam:AttachUserPolicy"
+              - "iam:AttachGroupPolicy"
+              - "iam:AttachRolePolicy"
+              - "iam:DetachRolePolicy"
+              - "iam:PutUserPolicy"
+              - "iam:PutGroupPolicy"
+              - "iam:PutRolePolicy"
+              - "iam:DeleteRolePolicy"
+              - "iam:CreateRole"
+              - "iam:DeleteRole"
+              - "iam:UpdateAssumeRolePolicy"
+              - "iam:PutRolePermissionsBoundary"
+              - "iam:DeleteRolePermissionsBoundary"
+              - "iam:CreatePolicy"
+              - "iam:CreatePolicyVersion"
+              - "iam:SetDefaultPolicyVersion"
+              - "iam:CreateSAMLProvider"
+              - "iam:CreateOpenIDConnectProvider"
+            Resource: "*"
+          - Sid: DenyOrgAccountAndAuditAdmin
+            Effect: Deny
+            Action:
+              - "organizations:*"
+              - "account:*"
+              - "cloudtrail:StopLogging"
+              - "cloudtrail:DeleteTrail"
+              - "cloudtrail:UpdateTrail"
+              - "cloudtrail:PutEventSelectors"
+              - "config:StopConfigurationRecorder"
+              - "config:DeleteConfigurationRecorder"
+              - "kms:ScheduleKeyDeletion"
+              - "kms:DisableKey"
+              - "kms:PutKeyPolicy"
+              - "s3:PutBucketObjectLockConfiguration"
+              - "s3:BypassGovernanceRetention"
+            Resource: "*"
+
+  # ---------------- Alarm topic and budget ----------------
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "sre2-${Env}-alarms"
+      Subscription: [{ Protocol: email, Endpoint: !Ref AlertEmail }]
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: foundation }
+  AlarmTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref AlarmTopic]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCloudWatchAndBudgets
+            Effect: Allow
+            Principal: { Service: ["cloudwatch.amazonaws.com", "budgets.amazonaws.com", "events.amazonaws.com"] }
+            Action: "sns:Publish"
+            Resource: !Ref AlarmTopic
+            Condition: { StringEquals: { "aws:SourceAccount": !Ref "AWS::AccountId" } }
+
+  Budget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub "sre2-${Env}-total"
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: !Ref BudgetLimitUsd, Unit: USD }
+        # No cost filter: the usecase tag cannot be activated as a cost-allocation tag from this linked account, so a tag
+        # filter never matches. This is an account-wide backstop; scripts/cost_report.py tracks the SRE v2 share.
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 50, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 80, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+        - Notification: { NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+
+  # ---------------- Log governor (closes v1 F8-A/F8-B) ----------------
+  LogGovernorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "sre2-${Env}-log-governor"
+      PermissionsBoundary: !Ref AgentPermissionBoundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }]
+      Policies:
+        - PolicyName: own-log-group-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
+                Resource: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/sre2-${Env}-log-governor:*"
+        - PolicyName: govern-sre2-log-groups-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["logs:PutRetentionPolicy", "logs:AssociateKmsKey", "logs:PutDataProtectionPolicy"]
+                Resource: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:*sre2*"
+              - Effect: Allow
+                Action: ["logs:DescribeLogGroups"]
+                Resource: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:*"
+              - Effect: Allow
+                Action: ["kms:DescribeKey", "kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*"]
+                Resource: !GetAtt LogsKey.Arn
+      Tags:
+        - { Key: usecase, Value: sre-v2 }
+        - { Key: env, Value: !Ref Env }
+        - { Key: component, Value: foundation }
+  LogGovernorFn:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "sre2-${Env}-log-governor"
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: index.handler
+      Role: !GetAtt LogGovernorRole.Arn
+      Timeout: 30
+      ReservedConcurrentExecutions: 2
+      Environment:
+        Variables:
+          RETENTION_DAYS: !Ref LogRetentionDays
+          KMS_KEY_ARN: !GetAtt LogsKey.Arn
+          NAME_MARKER: sre2
+      Code:
+        ZipFile: |
+          import os, time, boto3
+          logs = boto3.client("logs")
+          def handler(event, context):
+              name = (event.get("detail", {}).get("requestParameters") or {}).get("logGroupName", "")
+              if os.environ["NAME_MARKER"] not in name:
+                  return {"skipped": name}      # never touch log groups of other systems
+              time.sleep(5)                     # let the creator (for example CloudFormation) finish its own settings
+              found = [g for g in logs.describe_log_groups(logGroupNamePrefix=name)["logGroups"] if g["logGroupName"] == name]
+              current = found[0] if found else {}
+              done = {}
+              if not current.get("retentionInDays"):   # fill gaps only; an explicit setting wins
+                  try:
+                      logs.put_retention_policy(logGroupName=name, retentionInDays=int(os.environ["RETENTION_DAYS"])); done["retention"] = True
+                  except Exception as e:
+                      done["retention_error"] = str(e)[:120]
+              if not current.get("kmsKeyId"):
+                  try:
+                      logs.associate_kms_key(logGroupName=name, kmsKeyId=os.environ["KMS_KEY_ARN"]); done["kms"] = True
+                  except Exception as e:
+                      done["kms_error"] = str(e)[:120]
+              print({"group": name, **done})
+              return done
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: foundation }]
+  LogGovernorRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub "sre2-${Env}-log-group-created"
+      EventPattern:
+        source: [aws.logs]
+        detail-type: ["AWS API Call via CloudTrail"]
+        detail: { eventSource: [logs.amazonaws.com], eventName: [CreateLogGroup] }
+      Targets: [{ Id: governor, Arn: !GetAtt LogGovernorFn.Arn }]
+  LogGovernorPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref LogGovernorFn
+      Action: "lambda:InvokeFunction"
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt LogGovernorRule.Arn
+
+Outputs:
+  DataKeyArn: { Value: !GetAtt DataKey.Arn, Export: { Name: !Sub "sre2-${Env}-DataKeyArn" } }
+  LogsKeyArn: { Value: !GetAtt LogsKey.Arn, Export: { Name: !Sub "sre2-${Env}-LogsKeyArn" } }
+  AuditKeyArn: { Value: !GetAtt AuditKey.Arn, Export: { Name: !Sub "sre2-${Env}-AuditKeyArn" } }
+  SecretsKeyArn: { Value: !GetAtt SecretsKey.Arn, Export: { Name: !Sub "sre2-${Env}-SecretsKeyArn" } }
+  AuditBucketName: { Value: !Ref AuditBucket, Export: { Name: !Sub "sre2-${Env}-AuditBucket" } }
+  PermissionBoundaryArn: { Value: !Ref AgentPermissionBoundary, Export: { Name: !Sub "sre2-${Env}-PermissionBoundaryArn" } }
+  AlarmTopicArn: { Value: !Ref AlarmTopic, Export: { Name: !Sub "sre2-${Env}-AlarmTopicArn" } }

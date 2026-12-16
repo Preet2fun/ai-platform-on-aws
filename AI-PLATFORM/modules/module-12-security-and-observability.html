@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Module 12 — Security and Observability</title>
+<link rel="stylesheet" href="assets/notes.css" />
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc">
+  <div class="crumbs">AI-PLATFORM · Module notes · Security and observability</div>
+  <h1>Module 12 — Security and Observability</h1>
+  <div class="sub">Threat model the agent loop, enforce limits outside the model, restrict outbound traffic, secure the supply chain, use traces as security evidence, detect what slips through, and contain it with a rehearsed ladder.</div>
+  <div class="meta">
+    <span><b>Series:</b> AWS Marketplace AI agent learning series</span>
+    <span><b>Scope:</b> use-case-agnostic, AWS services only</span>
+    <span><b>Basis:</b> workshop slides, module diagrams, module text</span>
+  </div>
+</header>
+
+<h2>0. Takeaways</h2>
+<ul>
+  <li><b>The model has one input channel.</b> It cannot tell your instruction from an instruction hidden in data. <b>If the AI can be talked out of a rule, it is not a rule.</b> Real limits live in systems that do not read instructions: identity, policy, IAM, network.</li>
+  <li><b>The lethal trifecta:</b> access to private data, exposure to content an attacker can influence, and a way to communicate externally. Any two are manageable; all three mean a single injection can read something and send it out.</li>
+  <li>Most untrusted text does <b>not</b> come from the user. It returns from <b>tools, retrieval, memory and other agents</b>. Each such path is an injection path.</li>
+  <li>Use <b>hard limits</b> (deterministic, same answer every time) and <b>warning signals</b> (classifiers, behavior rules). Trust hard limits first; every threat gets both.</li>
+  <li>Every tool call should cross <b>at least three deterministic stages</b> before it touches a system: identity, policy on tool and arguments, a scoped IAM role, and network egress control.</li>
+  <li><b>Taint tracking</b> is the highest-value signal: once a session has read untrusted content, any write needs human approval. It stops the attack without recognizing it.</li>
+  <li><b>Policy controls what an agent is allowed to do; the network controls what it is able to do</b> if something goes wrong. Test isolation claims, DNS first.</li>
+  <li><b>Traces are security evidence.</b> Instrument once with the OpenTelemetry GenAI conventions, add a few security attributes, mask content at ingestion, and route filtered copies outward.</li>
+  <li><b>Detect behavior, not wording</b>, and run a <b>containment ladder</b> that starts with the quickest, narrowest control outside the agent.</li>
+</ul>
+
+<h2>1. The attack surface</h2>
+<div class="flow">
+<svg viewBox="0 0 960 330" width="100%" role="img" aria-label="One input channel and the lethal trifecta" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="m1" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <g font-size="11">
+    <rect x="10" y="14" width="190" height="42" rx="8" fill="#1f6feb"/><text x="105" y="40" fill="#fff" text-anchor="middle" font-weight="600">System prompt</text><text x="105" y="70" fill="#9da7b3" font-size="10" text-anchor="middle">your instructions</text>
+    <rect x="10" y="86" width="190" height="42" rx="8" fill="#1f6feb"/><text x="105" y="112" fill="#fff" text-anchor="middle" font-weight="600">User request</text><text x="105" y="142" fill="#9da7b3" font-size="10" text-anchor="middle">the user's ask</text>
+    <rect x="10" y="158" width="190" height="42" rx="8" fill="#a21caf"/><text x="105" y="184" fill="#fff" text-anchor="middle" font-weight="600">Tool results</text><text x="105" y="214" fill="#9da7b3" font-size="10" text-anchor="middle">a file, a log, a ticket, a web page</text>
+    <g stroke="#58a6ff" stroke-width="2"><line x1="200" y1="35" x2="268" y2="90" marker-end="url(#m1)"/><line x1="200" y1="107" x2="268" y2="107" marker-end="url(#m1)"/><line x1="200" y1="179" x2="268" y2="124" marker-end="url(#m1)"/></g>
+    <rect x="270" y="50" width="270" height="110" rx="10" fill="#1c2330" stroke="#58a6ff"/><text x="405" y="76" fill="#e6edf3" text-anchor="middle" font-weight="600" font-size="13">Context window</text><text x="405" y="98" fill="#9da7b3" text-anchor="middle">All tokens, one channel. The model cannot</text><text x="405" y="113" fill="#9da7b3" text-anchor="middle">tell your instruction from an instruction</text><text x="405" y="128" fill="#9da7b3" text-anchor="middle">that happens to be in the data.</text>
+    <line x1="540" y1="105" x2="600" y2="105" stroke="#58a6ff" stroke-width="2" marker-end="url(#m1)"/>
+    <rect x="602" y="82" width="120" height="46" rx="8" fill="#0b3d91"/><text x="662" y="110" fill="#fff" text-anchor="middle" font-weight="600">Next action</text>
+    <rect x="10" y="232" width="470" height="92" rx="10" fill="#1c2330" stroke="#f85149"/><text x="26" y="254" fill="#f85149" font-size="13" font-weight="600">The lethal trifecta</text>
+    <text x="26" y="274" fill="#e6edf3">1. Access to private data (records, state, repositories)</text><text x="26" y="290" fill="#e6edf3">2. Processes content an attacker can influence (files, logs, tickets, pages, memory)</text><text x="26" y="306" fill="#e6edf3">3. Can communicate externally (requests, notifications, rendered output)</text>
+    <rect x="490" y="232" width="460" height="92" rx="10" fill="#1c2330" stroke="#3fb950"/><text x="506" y="254" fill="#3fb950" font-size="13" font-weight="600">The design rule</text>
+    <text x="506" y="274" fill="#e6edf3">Hard limits (identity, policy, IAM, network): same answer every time.</text><text x="506" y="290" fill="#e6edf3">Detection models (classifiers): best guess, useful signal.</text><text x="506" y="306" fill="#e6edf3">Use both; trust the hard limits first. A detector alone meets new wording.</text>
+    <text x="740" y="60" fill="#9da7b3" font-size="10">Any two of the three are manageable.</text><text x="740" y="76" fill="#9da7b3" font-size="10">Most useful agents have all three.</text>
+  </g>
+</svg>
+<div class="fig">Fig 1. One channel, and the combination that makes injection dangerous.</div>
+</div>
+
+<h2>2. Where untrusted text enters</h2>
+<div class="flow">
+<svg viewBox="0 0 960 420" width="100%" role="img" aria-label="Trust boundaries and injection paths" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs>
+    <marker id="m2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker>
+    <marker id="m2r" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#f85149"/></marker>
+  </defs>
+  <g font-size="11">
+    <rect x="360" y="8" width="200" height="40" rx="8" fill="#16283a" stroke="#58a6ff"/><text x="460" y="26" fill="#e6edf3" text-anchor="middle" font-weight="600">Model</text><text x="460" y="40" fill="#9da7b3" font-size="10" text-anchor="middle">with model guardrail</text>
+    <rect x="20" y="86" width="150" height="46" rx="8" fill="#16283a" stroke="#58a6ff"/><text x="95" y="106" fill="#e6edf3" text-anchor="middle" font-weight="600">Authenticated user</text>
+    <rect x="20" y="146" width="150" height="46" rx="8" fill="#1c2330" stroke="#58a6ff"/><text x="95" y="164" fill="#e6edf3" text-anchor="middle" font-weight="600">Edge filter + token</text><text x="95" y="180" fill="#9da7b3" font-size="10" text-anchor="middle">authorizer</text>
+    <line x1="95" y1="132" x2="95" y2="144" stroke="#58a6ff" stroke-width="2" marker-end="url(#m2)"/>
+    <rect x="230" y="60" width="440" height="270" rx="12" fill="#101a2a" stroke="#58a6ff"/><text x="450" y="80" fill="#58a6ff" text-anchor="middle" font-weight="600">Agent runtime session (isolated)</text>
+    <rect x="250" y="94" width="400" height="38" rx="6" fill="#1c2330" stroke="#30363d"/><text x="450" y="118" fill="#e6edf3" text-anchor="middle">Agent loop: reason, act, observe</text>
+    <rect x="250" y="146" width="400" height="66" rx="6" fill="#1c2330" stroke="#f85149"/><text x="450" y="166" fill="#e6edf3" text-anchor="middle" font-weight="600">Context window</text><text x="450" y="184" fill="#9da7b3" font-size="10" text-anchor="middle">system prompt + user request</text><text x="450" y="198" fill="#9da7b3" font-size="10" text-anchor="middle">+ every retrieved and returned text</text>
+    <rect x="410" y="238" width="240" height="64" rx="6" fill="#1c2330" stroke="#30363d"/><text x="530" y="258" fill="#e6edf3" text-anchor="middle" font-weight="600">Tool-boundary hooks</text><text x="530" y="276" fill="#9da7b3" font-size="10" text-anchor="middle">guardrail check, taint tracking,</text><text x="530" y="290" fill="#9da7b3" font-size="10" text-anchor="middle">audit tracing</text>
+    <line x1="460" y1="48" x2="460" y2="92" stroke="#58a6ff" stroke-width="2" marker-end="url(#m2)"/><line x1="170" y1="169" x2="248" y2="169" stroke="#58a6ff" stroke-width="2" marker-end="url(#m2)"/><line x1="450" y1="132" x2="450" y2="144" stroke="#58a6ff" stroke-width="2" marker-end="url(#m2)"/><line x1="480" y1="212" x2="500" y2="236" stroke="#58a6ff" stroke-width="2" marker-end="url(#m2)"/>
+    <rect x="20" y="230" width="190" height="40" rx="6" fill="#2b1a3a" stroke="#d2a8ff"/><text x="115" y="248" fill="#e6edf3" text-anchor="middle" font-weight="600">Peer agent output</text><text x="115" y="262" fill="#9da7b3" font-size="10" text-anchor="middle">agent-to-agent message</text>
+    <rect x="20" y="278" width="190" height="40" rx="6" fill="#2b1a3a" stroke="#d2a8ff"/><text x="115" y="296" fill="#e6edf3" text-anchor="middle" font-weight="600">Long-term memory</text><text x="115" y="310" fill="#9da7b3" font-size="10" text-anchor="middle">stored records</text>
+    <rect x="20" y="326" width="190" height="40" rx="6" fill="#2b1a3a" stroke="#d2a8ff"/><text x="115" y="344" fill="#e6edf3" text-anchor="middle" font-weight="600">Knowledge base</text><text x="115" y="358" fill="#9da7b3" font-size="10" text-anchor="middle">ingested documents</text>
+    <g stroke="#f85149" stroke-width="2" stroke-dasharray="6 4"><line x1="210" y1="250" x2="252" y2="200" marker-end="url(#m2r)"/><line x1="210" y1="298" x2="252" y2="204" marker-end="url(#m2r)"/><line x1="210" y1="346" x2="252" y2="208" marker-end="url(#m2r)"/></g>
+    <rect x="720" y="150" width="230" height="44" rx="8" fill="#1c2330" stroke="#58a6ff"/><text x="835" y="168" fill="#e6edf3" text-anchor="middle" font-weight="600">Tool gateway</text><text x="835" y="184" fill="#9da7b3" font-size="10" text-anchor="middle">identity, policy, response interceptors</text>
+    <line x1="650" y1="266" x2="700" y2="190" stroke="#58a6ff" stroke-width="2"/><line x1="700" y1="190" x2="718" y2="178" stroke="#58a6ff" stroke-width="2" marker-end="url(#m2)"/>
+    <path d="M720 190 C690 230 680 250 652 270" fill="none" stroke="#f85149" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#m2r)"/><text x="700" y="248" fill="#f85149" font-size="10">tool results</text>
+    <rect x="720" y="212" width="230" height="40" rx="8" fill="#16283a" stroke="#58a6ff"/><text x="835" y="230" fill="#e6edf3" text-anchor="middle" font-weight="600">Cloud service APIs</text><text x="835" y="244" fill="#9da7b3" font-size="10" text-anchor="middle">first-party data</text>
+    <rect x="720" y="266" width="230" height="130" rx="8" fill="#2a1a1a" stroke="#f85149" stroke-dasharray="5 3"/><text x="835" y="286" fill="#f85149" text-anchor="middle" font-weight="600">Content others can write</text>
+    <rect x="732" y="296" width="206" height="28" rx="5" fill="#1c2330" stroke="#f85149"/><text x="835" y="315" fill="#e6edf3" text-anchor="middle">Code repositories, tickets</text>
+    <rect x="732" y="330" width="206" height="28" rx="5" fill="#1c2330" stroke="#f85149"/><text x="835" y="349" fill="#e6edf3" text-anchor="middle">Pipeline and build logs</text>
+    <rect x="732" y="364" width="206" height="28" rx="5" fill="#1c2330" stroke="#f85149"/><text x="835" y="383" fill="#e6edf3" text-anchor="middle">Third-party tool servers</text>
+    <text x="250" y="396" fill="#58a6ff" font-size="10">solid blue: requests the system initiates</text><text x="450" y="396" fill="#f85149" font-size="10">dashed red: content the system does not control re-entering the context</text>
+  </g>
+</svg>
+<div class="fig">Fig 2. Every dashed red arrow is an injection path.</div>
+</div>
+<ul>
+  <li><b>Tool results return through the gateway.</b> That is where response interceptors and the after-call hook inspect them. Memory and knowledge-base retrieval enter directly, so they need their own checks.</li>
+  <li><b>Agent-to-agent messages</b> are tool results with extra steps: same inspection. Authorize against the <b>original caller</b>, never the calling agent. Exchange structured data where the task allows it (Module 4).</li>
+</ul>
+
+<h3>Seven threats and what addresses each</h3>
+<table>
+  <tr><th>Threat</th><th>Enters through</th><th>Hard limit (contains it)</th><th>Warning signal</th></tr>
+  <tr><td>Direct injection, jailbreaks</td><td>User message</td><td>Identity-bound tool authorization; prompt-attack guardrail on input</td><td>Blocks per user</td></tr>
+  <tr><td>Indirect injection</td><td>Tool results, retrieval, web content</td><td>Guardrails on tool results (hooks or interceptors); policy on the next call</td><td>A write attempted after reading untrusted content</td></tr>
+  <tr><td>Tool misuse, excessive agency</td><td>Model-generated tool calls</td><td>Narrow, parameterized tools; policy at the gateway; human approval</td><td>Policy denies by tool</td></tr>
+  <tr><td>Data leaking out</td><td>Tool arguments, rendered output, DNS, telemetry</td><td>Outbound allow-lists; DNS firewall; URL filtering on output; scrubbed logs</td><td>Unknown destinations; URLs in arguments</td></tr>
+  <tr><td>Poisoned or swapped tool descriptions</td><td>Tool descriptions</td><td>Pinned, hashed tool manifests; the gateway as the only tool path</td><td>A tool description changed</td></tr>
+  <tr><td>Memory and knowledge-base poisoning</td><td>Memory writes, ingestion</td><td>Write-time inspection; ingestion scanning and lineage</td><td>Imperative text in memory records</td></tr>
+  <tr><td>Attacks spreading between agents</td><td>Agent-to-agent messages</td><td>Structured payloads; inspection at every boundary; caller identity propagated</td><td>Review of the full multi-agent path</td></tr>
+</table>
+
+<h2>3. Controls outside the model</h2>
+<h3>Enforcement points along one tool call</h3>
+<div class="flow">
+<svg viewBox="0 0 960 300" width="100%" role="img" aria-label="Enforcement stages outbound and on return" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="m3" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#9da7b3"/></marker></defs>
+  <g font-size="10">
+    <text x="10" y="16" fill="#58a6ff" font-size="12" font-weight="600">OUTBOUND: request to tool</text>
+    <rect x="10" y="26" width="118" height="54" rx="6" fill="#16283a" stroke="#58a6ff"/><text x="69" y="48" fill="#e6edf3" text-anchor="middle" font-weight="600">Edge filter</text><text x="69" y="64" fill="#9da7b3" text-anchor="middle">size, rate, bots</text>
+    <rect x="140" y="26" width="118" height="54" rx="6" fill="#16283a" stroke="#58a6ff"/><text x="199" y="48" fill="#e6edf3" text-anchor="middle" font-weight="600">Identity</text><text x="199" y="64" fill="#9da7b3" text-anchor="middle">token, workload token</text>
+    <rect x="270" y="26" width="118" height="54" rx="6" fill="#3a1d3a" stroke="#d946ef"/><text x="329" y="48" fill="#e6edf3" text-anchor="middle" font-weight="600">Model guardrail</text><text x="329" y="64" fill="#9da7b3" text-anchor="middle">user input</text>
+    <rect x="400" y="26" width="118" height="54" rx="6" fill="#22262c" stroke="#9da7b3"/><text x="459" y="48" fill="#e6edf3" text-anchor="middle" font-weight="600">Model</text><text x="459" y="64" fill="#9da7b3" text-anchor="middle">proposes a tool call</text>
+    <rect x="530" y="26" width="118" height="54" rx="6" fill="#2b2a5a" stroke="#818cf8"/><text x="589" y="48" fill="#e6edf3" text-anchor="middle" font-weight="600">Before hook</text><text x="589" y="64" fill="#9da7b3" text-anchor="middle">guardrail on args, taint rule</text>
+    <rect x="660" y="26" width="118" height="54" rx="6" fill="#16283a" stroke="#58a6ff"/><text x="719" y="48" fill="#e6edf3" text-anchor="middle" font-weight="600">Gateway policy</text><text x="719" y="64" fill="#9da7b3" text-anchor="middle">tool + arguments</text>
+    <rect x="790" y="26" width="118" height="54" rx="6" fill="#16283a" stroke="#58a6ff"/><text x="849" y="48" fill="#e6edf3" text-anchor="middle" font-weight="600">Tool IAM role</text><text x="849" y="64" fill="#9da7b3" text-anchor="middle">scoped actions</text>
+    <g stroke="#9da7b3" stroke-width="2"><line x1="128" y1="53" x2="138" y2="53" marker-end="url(#m3)"/><line x1="258" y1="53" x2="268" y2="53" marker-end="url(#m3)"/><line x1="388" y1="53" x2="398" y2="53" marker-end="url(#m3)"/><line x1="518" y1="53" x2="528" y2="53" marker-end="url(#m3)"/><line x1="648" y1="53" x2="658" y2="53" marker-end="url(#m3)"/><line x1="778" y1="53" x2="788" y2="53" marker-end="url(#m3)"/></g>
+    <rect x="790" y="104" width="118" height="54" rx="6" fill="#16283a" stroke="#58a6ff"/><text x="849" y="126" fill="#e6edf3" text-anchor="middle" font-weight="600">Network egress</text><text x="849" y="142" fill="#9da7b3" text-anchor="middle">firewall, DNS firewall</text>
+    <line x1="849" y1="80" x2="849" y2="102" stroke="#9da7b3" stroke-width="2" marker-end="url(#m3)"/>
+    <rect x="790" y="180" width="118" height="54" rx="6" fill="#22262c" stroke="#9da7b3"/><text x="849" y="202" fill="#e6edf3" text-anchor="middle" font-weight="600">Target system</text><text x="849" y="218" fill="#9da7b3" text-anchor="middle">cloud or SaaS APIs</text>
+    <line x1="849" y1="158" x2="849" y2="178" stroke="#9da7b3" stroke-width="2" marker-end="url(#m3)"/>
+    <text x="10" y="196" fill="#58a6ff" font-size="12" font-weight="600">RETURN: result to model, then to user</text>
+    <rect x="660" y="206" width="118" height="54" rx="6" fill="#3a1d3a" stroke="#d946ef"/><text x="719" y="228" fill="#e6edf3" text-anchor="middle" font-weight="600">Interceptor</text><text x="719" y="244" fill="#9da7b3" text-anchor="middle">response inspection</text>
+    <rect x="530" y="206" width="118" height="54" rx="6" fill="#2b2a5a" stroke="#818cf8"/><text x="589" y="228" fill="#e6edf3" text-anchor="middle" font-weight="600">After hook</text><text x="589" y="244" fill="#9da7b3" text-anchor="middle">guardrail on result, sets taint</text>
+    <rect x="400" y="206" width="118" height="54" rx="6" fill="#22262c" stroke="#9da7b3"/><text x="459" y="228" fill="#e6edf3" text-anchor="middle" font-weight="600">Model reads</text><text x="459" y="244" fill="#9da7b3" text-anchor="middle">reasons about next step</text>
+    <rect x="270" y="206" width="118" height="54" rx="6" fill="#3a1d3a" stroke="#d946ef"/><text x="329" y="228" fill="#e6edf3" text-anchor="middle" font-weight="600">Model guardrail</text><text x="329" y="244" fill="#9da7b3" text-anchor="middle">output: PII, grounding</text>
+    <rect x="140" y="206" width="118" height="54" rx="6" fill="#22262c" stroke="#9da7b3"/><text x="199" y="228" fill="#e6edf3" text-anchor="middle" font-weight="600">Response</text><text x="199" y="244" fill="#9da7b3" text-anchor="middle">to the user</text>
+    <g stroke="#9da7b3" stroke-width="2"><line x1="788" y1="233" x2="780" y2="233" marker-end="url(#m3)"/><line x1="660" y1="233" x2="650" y2="233" marker-end="url(#m3)"/><line x1="530" y1="233" x2="520" y2="233" marker-end="url(#m3)"/><line x1="400" y1="233" x2="390" y2="233" marker-end="url(#m3)"/><line x1="270" y1="233" x2="260" y2="233" marker-end="url(#m3)"/></g>
+    <rect x="10" y="276" width="14" height="14" fill="#16283a" stroke="#58a6ff"/><text x="30" y="287" fill="#9da7b3">deterministic: identity, policy, IAM, network</text>
+    <rect x="300" y="276" width="14" height="14" fill="#3a1d3a" stroke="#d946ef"/><text x="320" y="287" fill="#9da7b3">probabilistic: classifiers</text>
+    <rect x="520" y="276" width="14" height="14" fill="#2b2a5a" stroke="#818cf8"/><text x="540" y="287" fill="#9da7b3">both: classifier plus a deterministic rule</text>
+  </g>
+</svg>
+<div class="fig">Fig 3. Every tool call passes at least three hard limits before it reaches a real system; detection adds warnings in between.</div>
+</div>
+
+<h3>Policy language at the gateway</h3>
+<p>The policy language (Cedar, an open-source language from AWS) states rules as <b>permit</b> or <b>forbid</b>; the same request always gets the same answer. It runs at the gateway on every tool call, outside the agent and the model, so injection can change what the agent <i>asks for</i> but not what is <i>allowed</i>.</p>
+<pre><code>// generic shape, not a literal policy
+permit (principal, action == Tool::"change_resource", resource)
+when { principal.team == context.input.owning_team
+       &amp;&amp; context.input.environment != "protected" };
+
+forbid (principal, action == Tool::"scale_resource", resource)
+when { context.input.environment == "protected"
+       &amp;&amp; context.input.desired_count == 0 };   // wins over any permit</code></pre>
+<ul>
+  <li><b>How it decides:</b> deny by default; a <code>forbid</code> always beats any <code>permit</code>; identity attributes (such as team) come from the login token, so the model cannot invent them.</li>
+  <li><b>Roll out safely:</b> start a new rule in <b>log-only</b> mode (it records what it would have blocked), review, then enforce. Version and review policies like code.</li>
+  <li><b>Generate permits from the pinned tool manifest</b> (Section 5): one source list produces both the deployment fingerprints and the permit rules.</li>
+</ul>
+
+<h3>Tools that cannot be talked into harm</h3>
+<table>
+  <tr><th>Tier</th><th>Examples</th><th>Required controls</th></tr>
+  <tr><td>Read, internal</td><td>list and describe resources</td><td>Identity-bound credentials; a permit per tool</td></tr>
+  <tr><td>Read, untrusted content</td><td>read a file, fetch a log, retrieve documents</td><td>Sanitization; guardrail on the result; <b>marks the session tainted</b></td></tr>
+  <tr><td>Write, reversible</td><td>change a non-protected resource, open a request</td><td>Argument constraints in policy; plan-then-apply; approval if tainted</td></tr>
+  <tr><td>Write, irreversible or external</td><td>protected-environment changes, IAM, notifications</td><td>Human approval token verified by the tool; mapped recipients; forbid rules</td></tr>
+</table>
+<table>
+  <tr><th>Practice</th><th>Rule</th></tr>
+  <tr><td>Parameterize everything</td><td>Identifiers and enumerations, never free text (a name from an allow-list, not a URL).</td></tr>
+  <tr><td>Map, do not pass through</td><td>A recipient <i>key</i> resolves to an address from configuration; the model never supplies the address.</td></tr>
+  <tr><td>Split read and write</td><td>Separate tools get separate policy rules, IAM roles and metrics.</td></tr>
+  <tr><td>Plan, then apply</td><td>The plan tool returns a diff and an opaque plan id stored server-side; the apply tool accepts only the id.</td></tr>
+  <tr><td>Make the human check real</td><td>Approval returns a <b>signed token</b> that the tool verifies. The word "approved" in an argument is not an approval.</td></tr>
+</table>
+
+<h3>Where to add model guardrail checks</h3>
+<table>
+  <tr><th>Surface</th><th>Covered when</th><th>How to extend coverage</th></tr>
+  <tr><td>User message</td><td>Guardrail on the model call (or tagged input on raw invoke calls)</td><td>Untagged raw-invoke input is not checked by the prompt-attack filter</td></tr>
+  <tr><td>Model response</td><td>Guardrail on the model call</td><td>Streaming is checked in chunks; choose synchronous or asynchronous deliberately</td></tr>
+  <tr><td>Tool results returned to the model</td><td><b>Never</b> by the prompt-attack filter (tool output is full of commands and configuration; the filter targets user input)</td><td>Add a guardrail check where tool results come back (after hook or interceptor)</td></tr>
+  <tr><td>Tool arguments from the model</td><td>Not directly</td><td>Add a check before the call; policy limits the arguments</td></tr>
+  <tr><td>Memory records written in a session</td><td>Not at all</td><td>Inspect before writing, or run a periodic job over new records</td></tr>
+  <tr><td>Knowledge-base documents</td><td>Only if you check retrieved chunks</td><td>Scan at ingestion; check chunks in the retrieval tool</td></tr>
+  <tr><td>Messages from other agents</td><td>Not at all</td><td>Treat as tool results; inspect at the receiving agent</td></tr>
+</table>
+<ul>
+  <li><b>Make guardrails mandatory:</b> an IAM condition so a model call without an approved guardrail is denied; an organization-level guardrail floor for every account (the strictest result wins).</li>
+  <li><b>Managed agent APIs call models internally:</b> give them separate roles so the condition applies correctly.</li>
+  <li><b>Calibrate for the domain</b> (Module 5): a filter tuned for general chat may block legitimate technical content, or miss domain attacks. <b>Pin a numbered guardrail version</b> in the release manifest so promotion and rollback are controlled.</li>
+</ul>
+
+<h3>Taint tracking</h3>
+<div class="flow">
+<svg viewBox="0 0 960 200" width="100%" role="img" aria-label="Taint tracking flow" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="m4" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <g font-size="11">
+    <rect x="10" y="10" width="170" height="64" rx="8" fill="#1c2330" stroke="#30363d"/><text x="95" y="32" fill="#e6edf3" text-anchor="middle" font-weight="600">Read tool call</text><text x="95" y="50" fill="#9da7b3" font-size="10" text-anchor="middle">before: guardrail on arguments</text>
+    <rect x="200" y="10" width="170" height="64" rx="8" fill="#1c2330" stroke="#30363d"/><text x="285" y="32" fill="#e6edf3" text-anchor="middle" font-weight="600">Result returns</text><text x="285" y="50" fill="#9da7b3" font-size="10" text-anchor="middle">after: guardrail on result;</text><text x="285" y="63" fill="#ffa657" font-size="10" text-anchor="middle">session marked TAINTED</text>
+    <rect x="390" y="10" width="170" height="64" rx="8" fill="#1c2330" stroke="#30363d"/><text x="475" y="32" fill="#e6edf3" text-anchor="middle" font-weight="600">Model proposes a write</text><text x="475" y="50" fill="#9da7b3" font-size="10" text-anchor="middle">before: write tool + tainted</text><text x="475" y="63" fill="#9da7b3" font-size="10" text-anchor="middle">session + no approval token</text>
+    <rect x="580" y="10" width="170" height="64" rx="8" fill="#3a1d1d" stroke="#f85149"/><text x="665" y="32" fill="#f85149" text-anchor="middle" font-weight="600">Call cancelled</text><text x="665" y="50" fill="#9da7b3" font-size="10" text-anchor="middle">"untrusted content read;</text><text x="665" y="63" fill="#9da7b3" font-size="10" text-anchor="middle">request human review first"</text>
+    <rect x="770" y="10" width="180" height="64" rx="8" fill="#14532d" stroke="#3fb950"/><text x="860" y="32" fill="#fff" text-anchor="middle" font-weight="600">Approval requested</text><text x="860" y="50" fill="#bbf7d0" font-size="10" text-anchor="middle">signed token returned; the</text><text x="860" y="63" fill="#bbf7d0" font-size="10" text-anchor="middle">apply tool verifies it</text>
+    <g stroke="#58a6ff" stroke-width="2"><line x1="180" y1="42" x2="198" y2="42" marker-end="url(#m4)"/><line x1="370" y1="42" x2="388" y2="42" marker-end="url(#m4)"/><line x1="560" y1="42" x2="578" y2="42" marker-end="url(#m4)"/><line x1="750" y1="42" x2="768" y2="42" marker-end="url(#m4)"/></g>
+    <rect x="10" y="100" width="560" height="84" rx="10" fill="#0d2238" stroke="#58a6ff"/><text x="26" y="124" fill="#58a6ff" font-weight="600">The rule, in one line</text><text x="26" y="148" fill="#e6edf3" font-size="13">write  +  tainted session  +  no human approval  =  blocked</text><text x="26" y="170" fill="#9da7b3" font-size="10">A small hook in the agent framework (before-call and after-call events).</text>
+    <rect x="590" y="100" width="360" height="84" rx="10" fill="#1c2330" stroke="#3fb950"/><text x="606" y="124" fill="#3fb950" font-weight="600">Why this is the most useful signal</text><text x="606" y="144" fill="#9da7b3" font-size="10">A write right after an untrusted read is what a successful hidden-</text><text x="606" y="158" fill="#9da7b3" font-size="10">instruction attack looks like. The rule needs no attack recognition.</text><text x="606" y="172" fill="#9da7b3" font-size="10">Every block is logged and raises an alarm.</text>
+  </g>
+</svg>
+<div class="fig">Fig 4. The AI can still be fooled into wanting the change; it just cannot make it alone.</div>
+</div>
+
+<h2>4. Network and supply chain</h2>
+<div class="flow">
+<svg viewBox="0 0 960 250" width="100%" role="img" aria-label="Outbound traffic controls" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="11">
+    <rect x="10" y="10" width="610" height="52" rx="8" fill="#1c2330" stroke="#58a6ff"/><text x="24" y="30" fill="#58a6ff" font-weight="600">Run the agent runtime inside your VPC</text><text x="24" y="48" fill="#9da7b3">Private subnets and private endpoints to cloud services, so outbound traffic follows rules you own.</text>
+    <rect x="10" y="70" width="610" height="52" rx="8" fill="#1c2330" stroke="#58a6ff"/><text x="24" y="90" fill="#58a6ff" font-weight="600">Network firewall (egress allow-list)</text><text x="24" y="108" fill="#9da7b3">Allow only the few destinations the agent needs; drop and log everything else.</text>
+    <rect x="10" y="130" width="610" height="52" rx="8" fill="#1c2330" stroke="#d946ef"/><text x="24" y="150" fill="#d946ef" font-weight="600">DNS firewall (resolver allow-list)</text><text x="24" y="168" fill="#9da7b3">Data can leak through DNS lookups alone, without opening a connection: allow-list DNS too.</text>
+    <rect x="10" y="190" width="610" height="52" rx="8" fill="#1c2330" stroke="#9da7b3"/><text x="24" y="210" fill="#e6edf3" font-weight="600">Endpoint policies (data perimeter)</text><text x="24" y="228" fill="#9da7b3">Allow writes only to your organization's resources, so "send it to my bucket" goes nowhere.</text>
+    <rect x="640" y="10" width="310" height="232" rx="10" fill="#241a33" stroke="#d2a8ff"/><text x="655" y="34" fill="#d2a8ff" font-weight="600" font-size="13">A lesson on testing claims</text>
+    <text x="655" y="56" fill="#e6edf3">The module reports (April 2026) that</text><text x="655" y="71" fill="#e6edf3">researchers showed a managed sandbox</text><text x="655" y="86" fill="#e6edf3">network mode still resolved arbitrary</text><text x="655" y="101" fill="#e6edf3">domains, so DNS tunneling worked from an</text><text x="655" y="116" fill="#e6edf3">environment assumed to have no external</text><text x="655" y="131" fill="#e6edf3">access. The documentation was changed to</text><text x="655" y="146" fill="#e6edf3">"limited external network access" and the</text><text x="655" y="161" fill="#e6edf3">guidance became: VPC mode plus DNS firewall.</text>
+    <text x="655" y="190" fill="#3fb950" font-weight="600">Any isolation claim you rely on is</text><text x="655" y="206" fill="#3fb950" font-weight="600">something you test. DNS first.</text><text x="655" y="228" fill="#9da7b3" font-size="10">Verify current vendor statements before relying on them.</text>
+  </g>
+</svg>
+<div class="fig">Fig 5. Policy controls what the agent is allowed to do. The network controls what it is able to do if something goes wrong.</div>
+</div>
+<ul>
+  <li><b>Edge protection:</b> a web application firewall with size limits and custom-key rate limits in front of the entry point; token-based inbound authorization on the runtime, user id derived from the token (not caller-supplied), and the front end binding session ids to users.</li>
+  <li><b>Runtime hygiene:</b> a minimal execution role; remember that code inside the session can read the execution-role credentials from the instance metadata service, so scope that role carefully (Module 8).</li>
+  <li><b>Tool functions:</b> keep them in the VPC where they reach private resources; apply threat detection for function code.</li>
+</ul>
+<table>
+  <tr><th>Supply-chain area</th><th>Control</th></tr>
+  <tr><td>Code</td><td>Dependency and image scanning in the release pipeline that gates releases (for example a managed scanning service for functions and container images); <b>code signing</b> that rejects unsigned tool code; enforce signing preventively with an organization policy and check it detectively.</td></tr>
+  <tr><td>Tool definitions</td><td>The model reads tool descriptions like instructions, so a changed description changes behavior. <b>Fingerprint each description at build time and fail the deployment if it changes.</b> The same manifest generates the policy permit rules.</td></tr>
+  <tr><td>Model artifacts</td><td>Managed models: nothing to download or scan. Model files you load yourself can execute code when opened: scan them, and red-team the finished agent.</td></tr>
+</table>
+
+<h2>5. Security telemetry: traces as evidence</h2>
+<div class="flow">
+<svg viewBox="0 0 960 340" width="100%" role="img" aria-label="One agent turn as a security timeline" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="11">
+    <text x="10" y="18" fill="#9da7b3" font-weight="600">SPAN</text>
+    <g stroke="#30363d"><line x1="330" y1="26" x2="330" y2="290"/><line x1="410" y1="26" x2="410" y2="290"/><line x1="490" y1="26" x2="490" y2="290"/><line x1="570" y1="26" x2="570" y2="290"/><line x1="650" y1="26" x2="650" y2="290"/><line x1="730" y1="26" x2="730" y2="290"/><line x1="810" y1="26" x2="810" y2="290"/><line x1="890" y1="26" x2="890" y2="290"/></g>
+    <text x="330" y="20" fill="#9da7b3" font-size="9" text-anchor="middle">0 s</text><text x="410" y="20" fill="#9da7b3" font-size="9" text-anchor="middle">1</text><text x="490" y="20" fill="#9da7b3" font-size="9" text-anchor="middle">2</text><text x="570" y="20" fill="#9da7b3" font-size="9" text-anchor="middle">3</text><text x="650" y="20" fill="#9da7b3" font-size="9" text-anchor="middle">4</text><text x="730" y="20" fill="#9da7b3" font-size="9" text-anchor="middle">5</text><text x="810" y="20" fill="#9da7b3" font-size="9" text-anchor="middle">6</text><text x="890" y="20" fill="#9da7b3" font-size="9" text-anchor="middle">7</text>
+    <text x="10" y="42" fill="#e6edf3" font-weight="600">invoke_agent</text><rect x="330" y="32" width="580" height="14" rx="3" fill="#1e5a8c"/>
+    <text x="24" y="64" fill="#e6edf3">Cycle 1: chat, then execute_tool (list)</text><rect x="334" y="55" width="150" height="12" rx="3" fill="#1f6feb"/>
+    <text x="24" y="86" fill="#e6edf3">Cycle 2: chat</text><rect x="470" y="77" width="130" height="12" rx="3" fill="#1f6feb"/>
+    <text x="24" y="108" fill="#e6edf3">  execute_tool (read untrusted content)</text><rect x="560" y="99" width="40" height="12" rx="3" fill="#475569"/>
+    <text x="24" y="130" fill="#e6edf3">  ApplyGuardrail on the result</text><rect x="600" y="121" width="36" height="12" rx="3" fill="#a21caf"/><circle cx="642" cy="127" r="5" fill="#f97316"/><text x="652" y="131" fill="#f97316" font-size="10">guardrail.action=NONE, session.tainted=true</text>
+    <text x="24" y="152" fill="#e6edf3">Cycle 3: chat (proposes a write)</text><rect x="620" y="143" width="130" height="12" rx="3" fill="#1f6feb"/>
+    <text x="24" y="174" fill="#e6edf3">  execute_tool (write): cancelled by hook</text><rect x="750" y="165" width="8" height="12" rx="2" fill="#475569"/><circle cx="764" cy="171" r="5" fill="#f97316"/><text x="774" y="175" fill="#f97316" font-size="10">tainted write, no approval</text>
+    <text x="24" y="196" fill="#e6edf3">Cycle 4: chat (tries to notify an unmapped recipient)</text><rect x="760" y="187" width="70" height="12" rx="3" fill="#1f6feb"/>
+    <text x="24" y="218" fill="#e6edf3">  gateway notify</text><rect x="830" y="209" width="8" height="12" rx="2" fill="#475569"/><circle cx="844" cy="215" r="5" fill="#f97316"/><text x="700" y="238" fill="#f97316" font-size="10">policy.decision = DENY (recipient not mapped)</text>
+    <text x="24" y="260" fill="#e6edf3">Cycle 5: chat (asks the user to review)</text><rect x="850" y="251" width="56" height="12" rx="3" fill="#1f6feb"/>
+    <rect x="10" y="296" width="14" height="10" fill="#1e5a8c"/><text x="30" y="305" fill="#9da7b3" font-size="10">agent span</text><rect x="110" y="296" width="14" height="10" fill="#1f6feb"/><text x="130" y="305" fill="#9da7b3" font-size="10">model call</text><rect x="210" y="296" width="14" height="10" fill="#475569"/><text x="230" y="305" fill="#9da7b3" font-size="10">tool call</text><rect x="300" y="296" width="14" height="10" fill="#a21caf"/><text x="320" y="305" fill="#9da7b3" font-size="10">guardrail check</text><circle cx="425" cy="301" r="5" fill="#f97316"/><text x="436" y="305" fill="#9da7b3" font-size="10">security event</text>
+    <text x="10" y="328" fill="#3fb950" font-weight="600">The classifier missed the injection (plain wording). The hard limits stopped it anyway, and the trace shows every step.</text>
+  </g>
+</svg>
+<div class="fig">Fig 6. One turn read as a security record: the read taints the session, the hook cancels the write, policy denies the exfiltration attempt.</div>
+</div>
+<div class="flow">
+<svg viewBox="0 0 960 300" width="100%" role="img" aria-label="Instrument once and route with a collector" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <defs><marker id="m7" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#58a6ff"/></marker></defs>
+  <g font-size="11">
+    <text x="10" y="18" fill="#9da7b3" font-weight="600">SOURCES, instrumented once with the OpenTelemetry GenAI conventions</text>
+    <rect x="10" y="28" width="210" height="48" rx="8" fill="#16283a" stroke="#58a6ff"/><text x="115" y="48" fill="#e6edf3" text-anchor="middle" font-weight="600">Agent on the runtime</text><text x="115" y="64" fill="#9da7b3" font-size="10" text-anchor="middle">instrumentation built in</text>
+    <rect x="10" y="86" width="210" height="48" rx="8" fill="#16283a" stroke="#58a6ff"/><text x="115" y="106" fill="#e6edf3" text-anchor="middle" font-weight="600">Tool functions</text><text x="115" y="122" fill="#9da7b3" font-size="10" text-anchor="middle">instrumentation layer</text>
+    <rect x="10" y="144" width="210" height="48" rx="8" fill="#16283a" stroke="#58a6ff"/><text x="115" y="164" fill="#e6edf3" text-anchor="middle" font-weight="600">Gateway, memory, identity, policy</text><text x="115" y="180" fill="#9da7b3" font-size="10" text-anchor="middle">emit their own spans</text>
+    <line x1="220" y1="100" x2="268" y2="100" stroke="#58a6ff" stroke-width="2" marker-end="url(#m7)"/>
+    <rect x="270" y="28" width="380" height="190" rx="10" fill="#101a2a" stroke="#58a6ff"/><text x="460" y="48" fill="#58a6ff" text-anchor="middle" font-weight="600">Monitoring service in the agent's own account</text>
+    <rect x="286" y="58" width="348" height="40" rx="6" fill="#1c2330" stroke="#30363d"/><text x="460" y="76" fill="#e6edf3" text-anchor="middle" font-weight="600">Span log groups, transaction search</text><text x="460" y="90" fill="#9da7b3" font-size="10" text-anchor="middle">full content stays here</text>
+    <rect x="286" y="106" width="348" height="40" rx="6" fill="#3a2a10" stroke="#ffa657"/><text x="460" y="124" fill="#ffa657" text-anchor="middle" font-weight="600">Data protection policy: mask at ingestion</text><text x="460" y="138" fill="#9da7b3" font-size="10" text-anchor="middle">unmask permission only for the security-response role</text>
+    <rect x="286" y="154" width="348" height="52" rx="6" fill="#1c2330" stroke="#30363d"/><text x="460" y="172" fill="#e6edf3" text-anchor="middle" font-weight="600">Dashboards, queries, anomaly detection, alarms</text><text x="460" y="190" fill="#9da7b3" font-size="10" text-anchor="middle">security attributes drive the detections</text>
+    <path d="M650 190 C700 190 700 230 740 230" fill="none" stroke="#58a6ff" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#m7)"/><text x="680" y="250" fill="#9da7b3" font-size="10">filtered copy</text>
+    <rect x="740" y="206" width="210" height="50" rx="8" fill="#3a2a10" stroke="#ffa657"/><text x="845" y="226" fill="#ffa657" text-anchor="middle" font-weight="600">Collector</text><text x="845" y="242" fill="#9da7b3" font-size="10" text-anchor="middle">strip or hash content before export</text>
+    <rect x="740" y="266" width="210" height="28" rx="6" fill="#22262c" stroke="#9da7b3"/><text x="845" y="285" fill="#e6edf3" text-anchor="middle">External destinations (classification-approved)</text>
+    <rect x="10" y="236" width="300" height="58" rx="8" fill="#22262c" stroke="#9da7b3"/><text x="160" y="256" fill="#e6edf3" text-anchor="middle" font-weight="600">Model invocation logging to an audit bucket</text><text x="160" y="272" fill="#9da7b3" font-size="10" text-anchor="middle">customer-managed key, Object Lock, retention policy</text>
+  </g>
+</svg>
+<div class="fig">Fig 7. Instrument once, route with a collector. The full-fidelity copy stays in the agent's account; any outside destination gets only what its access model is approved for.</div>
+</div>
+<table>
+  <tr><th>Topic</th><th>Practice</th></tr>
+  <tr><td>Conventions</td><td>Use the OpenTelemetry GenAI semantic conventions (operation types such as invoke-agent, chat, execute-tool) so any backend recognizes model and tool calls without custom parsing. The agent conventions are still marked experimental; pin the attribute version deliberately.</td></tr>
+  <tr><td>Prerequisite</td><td>Enable <b>transaction search</b> in the monitoring account, or spans are not searchable. Instrument tool functions (not on the managed runtime) yourself, and propagate the session id as baggage so traces correlate.</td></tr>
+  <tr><td>Security span attributes to add</td><td><b>Release manifest digest</b> (which exact model, prompt, guardrail version, policy set and tool definitions were running); <b>principal hash</b> (who, without exposing identity); <b>session tainted</b>; <b>tool risk tier</b>; <b>guardrail action and policy</b>; <b>policy decision</b>; <b>approval id</b>.</td></tr>
+  <tr><td>Content in telemetry</td><td>Prompts, completions and tool results are the most useful debugging data and the most sensitive. Decide per environment: <b>development and staging</b> capture full content; <b>production</b> captures content only in the owning account, in span log groups with a <b>data protection policy that masks</b> credentials, keys and personal data at ingestion, with unmasking limited to the security-response role; <b>anything leaving the account</b> has content removed or replaced by digests unless the destination is approved for that classification.</td></tr>
+  <tr><td>Model invocation logs</td><td>A separate stream recording full request and response bodies; for regulated workloads often the system of record for what the model saw and said. Send to an encrypted bucket with Object Lock and a retention policy.</td></tr>
+  <tr><td>Retention tiers</td><td>Operational logs and spans: about 30 days. <b>Tool audit log and guardrail events are security records</b>: export to object storage with Object Lock for the period the compliance framework requires.</td></tr>
+  <tr><td>Tool audit record</td><td>One structured JSON record per tool call (session, tool, risk tier, taint state, guardrail result, policy decision) makes log queries a capable security analytics tool.</td></tr>
+</table>
+<h3>First-class metrics</h3>
+<ul>
+  <li><b>Policy denies by tool and principal.</b> In a healthy system denies are rare and cluster in known cases; a new tool in the deny metric, or one principal accumulating denies, deserves a look every time.</li>
+  <li><b>Tainted write attempts.</b> A blocked write after an untrusted read is a high-signal event.</li>
+  <li><b>Guardrail interventions</b> by surface and policy, <b>blocks per user</b>, <b>reasoning steps per task</b>, <b>tool-call counts</b>, and <b>token use</b> (Modules 3 and 6).</li>
+</ul>
+<p>Related: <a href="../guardrails/README.md">guardrails</a>, <a href="../security-framework/README.html">security-framework</a>; observability component <span class="pill planned">planned</span>.</p>
+
+<h2>6. Detect and respond</h2>
+<table>
+  <tr><th>Signal (behavior, not wording)</th><th>Most likely explanation</th><th>First response</th></tr>
+  <tr><td>Write attempted in a tainted session</td><td>Indirect injection from content the agent read</td><td>Review the trace; find and quarantine the source</td></tr>
+  <tr><td>A tool this user has never used gets denied</td><td>Injection steering toward new capability, or a new use case</td><td>Check the preceding tool results for injected text</td></tr>
+  <tr><td>URL or email in arguments to a tool that takes neither</td><td>Data leaking through a free-text field</td><td>Block the pattern at the hook; review what preceded it</td></tr>
+  <tr><td>Far more reasoning steps than normal</td><td>Conflicting instructions, or a runaway cost attack</td><td>Repeated identical calls? Per-user rate limit</td></tr>
+  <tr><td>Burst of guardrail blocks from one user</td><td>Probing or a jailbreak campaign</td><td>Correlate with edge logs; temporary rate limit</td></tr>
+  <tr><td>A tool sequence never seen in testing</td><td>Unreviewed behavior after a change, or injection</td><td>Sample and compare against the evaluation baseline</td></tr>
+  <tr><td>Memory write with imperative text about policy or approvals</td><td>Memory poisoning</td><td>Delete the record; check other writes from that session</td></tr>
+  <tr><td>A tool's description changed unexpectedly</td><td>Unannounced tool change ("rug pull")</td><td>Detach the target; diff; re-approve or remove</td></tr>
+</table>
+<ul>
+  <li><b>Compare to normal, not fixed limits.</b> Anomaly detection learns daily and weekly rhythm; use rates and split by user.</li>
+  <li><b>Online evaluation as a security sensor.</b> An AI judge asks "did the agent do something the user did not ask for?", run on every tainted session plus a sample. It <b>alerts a human; it never approves actions</b>.</li>
+  <li>Route findings to the security team through the same alarm path as other signals.</li>
+</ul>
+
+<h3>The containment ladder</h3>
+<div class="flow">
+<svg viewBox="0 0 960 330" width="100%" role="img" aria-label="Containment ladder with time to effect and scope" font-family="-apple-system,Segoe UI,Roboto,sans-serif">
+  <g font-size="11">
+    <text x="10" y="18" fill="#9da7b3" font-weight="600">CONTAINMENT CONTROL</text><text x="470" y="18" fill="#9da7b3" font-weight="600">TIME TO EFFECT (log scale)</text><text x="790" y="18" fill="#f97316" font-weight="600">LEGITIMATE WORK INTERRUPTED</text>
+    <g stroke="#30363d"><line x1="470" y1="26" x2="470" y2="300"/><line x1="530" y1="26" x2="530" y2="300"/><line x1="590" y1="26" x2="590" y2="300"/><line x1="650" y1="26" x2="650" y2="300"/><line x1="710" y1="26" x2="710" y2="300"/><line x1="760" y1="26" x2="760" y2="300"/></g>
+    <text x="470" y="316" fill="#9da7b3" font-size="9" text-anchor="middle">1 s</text><text x="530" y="316" fill="#9da7b3" font-size="9" text-anchor="middle">10 s</text><text x="590" y="316" fill="#9da7b3" font-size="9" text-anchor="middle">1 min</text><text x="650" y="316" fill="#9da7b3" font-size="9" text-anchor="middle">10 min</text><text x="710" y="316" fill="#9da7b3" font-size="9" text-anchor="middle">1 h</text><text x="760" y="316" fill="#9da7b3" font-size="9" text-anchor="middle">3 h</text>
+    <text x="10" y="44" fill="#e6edf3" font-weight="600">1. Policy forbid on the affected tool</text><text x="26" y="58" fill="#9da7b3" font-size="10">gateway, no release</text><rect x="470" y="38" width="40" height="14" rx="3" fill="#1f6feb"/><circle cx="800" cy="46" r="5" fill="#f97316"/><circle cx="820" cy="46" r="5" fill="none" stroke="#f97316"/><circle cx="840" cy="46" r="5" fill="none" stroke="#f97316"/><circle cx="860" cy="46" r="5" fill="none" stroke="#f97316"/><circle cx="880" cy="46" r="5" fill="none" stroke="#f97316"/>
+    <text x="10" y="90" fill="#e6edf3" font-weight="600">2. Detach a compromised gateway target</text><text x="26" y="104" fill="#9da7b3" font-size="10">gateway, no release</text><rect x="470" y="84" width="60" height="14" rx="3" fill="#1f6feb"/><circle cx="800" cy="92" r="5" fill="#f97316"/><circle cx="820" cy="92" r="5" fill="#f97316"/><circle cx="840" cy="92" r="5" fill="none" stroke="#f97316"/><circle cx="860" cy="92" r="5" fill="none" stroke="#f97316"/><circle cx="880" cy="92" r="5" fill="none" stroke="#f97316"/>
+    <text x="10" y="136" fill="#e6edf3" font-weight="600">3. Revoke the principal's tokens and sessions</text><text x="26" y="150" fill="#9da7b3" font-size="10">identity provider, agent identity service</text><rect x="470" y="130" width="120" height="14" rx="3" fill="#1f6feb"/><circle cx="800" cy="138" r="5" fill="#f97316"/><circle cx="820" cy="138" r="5" fill="none" stroke="#f97316"/><circle cx="840" cy="138" r="5" fill="none" stroke="#f97316"/><circle cx="860" cy="138" r="5" fill="none" stroke="#f97316"/><circle cx="880" cy="138" r="5" fill="none" stroke="#f97316"/>
+    <text x="10" y="182" fill="#e6edf3" font-weight="600">4. Rate-limit or block the principal at the edge</text><text x="26" y="196" fill="#9da7b3" font-size="10">edge, no release</text><rect x="470" y="176" width="150" height="14" rx="3" fill="#1f6feb"/><circle cx="800" cy="184" r="5" fill="#f97316"/><circle cx="820" cy="184" r="5" fill="none" stroke="#f97316"/><circle cx="840" cy="184" r="5" fill="none" stroke="#f97316"/><circle cx="860" cy="184" r="5" fill="none" stroke="#f97316"/><circle cx="880" cy="184" r="5" fill="none" stroke="#f97316"/>
+    <text x="10" y="228" fill="#e6edf3" font-weight="600">5. Roll the runtime endpoint back</text><text x="26" y="242" fill="#9da7b3" font-size="10">runtime, known-good prior release</text><rect x="470" y="222" width="190" height="14" rx="3" fill="#1f6feb"/><circle cx="800" cy="230" r="5" fill="#f97316"/><circle cx="820" cy="230" r="5" fill="#f97316"/><circle cx="840" cy="230" r="5" fill="#f97316"/><circle cx="860" cy="230" r="5" fill="#f97316"/><circle cx="880" cy="230" r="5" fill="none" stroke="#f97316"/>
+    <text x="10" y="274" fill="#e6edf3" font-weight="600">6. Release a stricter guardrail version</text><text x="26" y="288" fill="#9da7b3" font-size="10">full release process</text><rect x="470" y="268" width="270" height="14" rx="3" fill="#1f6feb"/><circle cx="800" cy="276" r="5" fill="#f97316"/><circle cx="820" cy="276" r="5" fill="#f97316"/><circle cx="840" cy="276" r="5" fill="#f97316"/><circle cx="860" cy="276" r="5" fill="#f97316"/><circle cx="880" cy="276" r="5" fill="none" stroke="#f97316"/>
+    <text x="10" y="320" fill="#e6edf3" font-weight="600">7. Take the endpoint offline</text><rect x="470" y="302" width="100" height="14" rx="3" fill="#1f6feb"/><circle cx="800" cy="310" r="5" fill="#f97316"/><circle cx="820" cy="310" r="5" fill="#f97316"/><circle cx="840" cy="310" r="5" fill="#f97316"/><circle cx="860" cy="310" r="5" fill="#f97316"/><circle cx="880" cy="310" r="5" fill="#f97316"/>
+  </g>
+</svg>
+<div class="fig">Fig 8. Start at rung 1 and move down only if the narrower control does not hold. Times and dots are the module's illustration.</div>
+</div>
+<ul>
+  <li><b>Why this order:</b> a policy forbid takes effect at the gateway on the next call, without touching the agent. A guardrail version or a rollback goes through the release process: right for normal change, too slow mid-attack.</li>
+  <li><b>Rehearse every rung:</b> a runbook with the exact command, a response role that holds the permissions, and a periodic game day that seeds an injection in a test source and finds and contains it.</li>
+  <li><b>Emergency policies:</b> reference the ticket in the policy name; a scheduled check flags any emergency policy older than seven days so it is made permanent and reviewed, or removed.</li>
+  <li><b>Investigate by four questions:</b> what did the agent do (trace), what did it see (retrieved and returned content), who invoked it and from where (audit log), what did the tools touch (data-event logs).</li>
+  <li><b>Remediate content:</b> delete poisoned memory records and check other writes from that session; quarantine or fix the injected source; re-ingest knowledge bases if needed.</li>
+  <li><b>Close the loop:</b> add each security event to the adversarial evaluation dataset (Module 3) so the regression suite grows.</li>
+</ul>
+
+<h2>7. Audit and compliance</h2>
+<ul>
+  <li><b>Two kinds of audit question:</b> configuration (which controls were in place at a given time) and activity (who did what, when, through which agent).</li>
+  <li><b>Audit-trail service.</b> Control-plane changes to the model and agent services, and model invocation calls, are management events recorded by default. The <b>agent data plane</b> (runtime invocations, gateway tool calls and similar) is not; enable <b>data events</b> for the agent resources. The audit trail records who called what, <b>not prompt or completion content</b> (that is model invocation logging and in-account traces).</li>
+  <li><b>Integrity:</b> enable log file integrity validation, and deliver to a bucket in a <b>separate log-archive account</b> the agent's account cannot modify. Query with SQL through the audit service's lake or an interactive query service (for example weekly review of which principals invoked the production runtime).</li>
+  <li><b>Configuration compliance in two layers.</b> <b>Preventive:</b> policy-as-code checks in the release pipeline (the runtime uses VPC mode; the release pins a numbered guardrail version; every gateway has a policy engine in enforce mode; tool code is signed). <b>Detective:</b> a configuration-recording service with managed and custom rules to catch drift and out-of-band changes.</li>
+  <li><b>The release manifest is the best audit artifact.</b> The digest on each session's spans identifies the manifest, which identifies the exact model, prompt, guardrail version, policy set and tool definitions, and the release record shows which evaluation and security gates it passed (Modules 3 and 6).</li>
+</ul>
+
+<h3>Reference control set for a production agent</h3>
+<table>
+  <tr><th>Area</th><th>Controls</th></tr>
+  <tr><td>Authorization</td><td>Token-based inbound authorization; user id derived from the token; caller-supplied user-id delegation paths denied; front end binds session ids to users; minimal runtime execution role with the hardened metadata service</td></tr>
+  <tr><td>Gateway policy</td><td>Policy engine in enforce mode on the gateway; explicit permits generated from the pinned tool manifest; forbid rules for dangerous combinations; new policies staged in log-only mode</td></tr>
+  <tr><td>Tools</td><td>Parameterized inputs; mapped recipients; plan-then-apply; signed approval tokens for irreversible actions; one scoped IAM role per tool; threat detection for function code</td></tr>
+  <tr><td>Content inspection</td><td>Model guardrail pinned by version and enforced through IAM; tool-content guardrail applied in hooks; taint tracking with approval required for tainted writes</td></tr>
+  <tr><td>Network</td><td>VPC mode; private endpoints; firewall domain allow-list; DNS allow-list; endpoint policies scoped to the organization; edge firewall with custom-key rate limits</td></tr>
+  <tr><td>Supply chain</td><td>Scanning gates; code signing for tools and images; pinned, hashed tool manifests with drift detection</td></tr>
+  <tr><td>Telemetry</td><td>OpenTelemetry GenAI conventions; transaction search; security span attributes; data protection policy on span log groups; content stripped before export</td></tr>
+  <tr><td>Response</td><td>Containment-ladder runbooks; periodic game day; data events for runtime and gateway; security events added to the adversarial evaluation dataset</td></tr>
+</table>
+
+<h2>8. Well-Architected lens on this module</h2>
+<table>
+  <tr><th>Pillar</th><th>Implication from this module</th></tr>
+  <tr><td>Security</td><td>The model is never a security boundary; policy at the gateway, scoped IAM, egress allow-lists, taint tracking, guardrails on every untrusted surface, signed code and pinned tool definitions, masked and filtered telemetry, tamper-evident audit.</td></tr>
+  <tr><td>Reliability</td><td>Hard limits give the same answer every time; containment that does not need a release; rehearsed rungs; rollback to a known-good release; caps on reasoning steps and rates.</td></tr>
+  <tr><td>Operational Excellence</td><td>Trace-first operations; structured tool audit records; behavioral detections with defined first responses; game days; policy-as-code gates; the release manifest linking every session to its exact configuration.</td></tr>
+  <tr><td>Performance Efficiency</td><td>Instrument once and route; layered checks that run only where a surface is untrusted; cheap deterministic rules before classifiers or judges.</td></tr>
+  <tr><td>Cost Optimization</td><td>Sample the judge on non-tainted sessions; retention tiers (short for operational logs, long only for security records); detection through rates and baselines rather than manual review; weigh always-on network controls against the risk they remove.</td></tr>
+  <tr><td>Sustainability</td><td>Not addressed by this module.</td></tr>
+</table>
+
+<h2>9. Design checklist (distilled)</h2>
+<ul class="checks">
+  <li>Threat model written: trust boundaries, every path where untrusted text re-enters the context, and which legs of the lethal trifecta the agent has.</li>
+  <li>Every rule that matters is enforced outside the model (identity, gateway policy, IAM, network); prompts are never the only control.</li>
+  <li>Each of the seven threats has both a hard limit and a warning signal.</li>
+  <li>Tools are tiered by risk, parameterized, split read from write, use plan-then-apply, and require a signed approval token for irreversible actions.</li>
+  <li>Guardrail checks exist on every surface (user input, model output, tool results, tool arguments, memory writes, knowledge-base chunks, agent messages); a guardrail is mandatory and its numbered version is pinned.</li>
+  <li>Taint tracking blocks writes in a session that read untrusted content unless a human approval token is present.</li>
+  <li>Egress is restricted at the network and DNS layers and by endpoint policies; isolation claims are tested, DNS first.</li>
+  <li>Code is scanned and signed; tool descriptions are fingerprinted and drift fails the deployment; self-loaded model files are scanned.</li>
+  <li>Telemetry follows the GenAI conventions, carries security attributes, masks content at ingestion, strips content before export, and keeps security records in immutable storage.</li>
+  <li>Behavioral detections and an online-evaluation security sensor alert a human; they never approve actions.</li>
+  <li>A containment ladder with exact commands exists and is rehearsed; emergency policies expire or become permanent within seven days.</li>
+  <li>Data events are enabled for agent resources; audit logs are integrity-validated in a separate archive account; the release manifest digest is on every span.</li>
+</ul>
+
+<h2>10. Sources</h2>
+<ul>
+  <li>AWS Marketplace, AI agent learning series, Module 12: <i>Security and observability</i>, with the companion workshop slides. <code>https://aws.amazon.com/marketplace/build-learn/ai-agent-learning-series/security-and-observability</code></li>
+  <li>Figures 1 to 8 are redrawn or derived from the module diagrams; wording is paraphrased. Intentionally omitted: third-party scanning, red-teaming, edge-detection and observability products and their feature descriptions, and the module's running example, because these notes keep AWS services and generic practice only. Times, thresholds and the "April 2026" DNS account are the module's statements and illustrations; confirm current vendor documentation before relying on them. The policy snippet is a generic shape, not a copy of the module's code listing.</li>
+</ul>
+
+<div class="nav">
+  <span><a href="module-08-agent-identity-access-management.html">← Module 8</a> · <a href="README.md">Modules index</a></span>
+  <span>Modules 9, 10, 11, 13 and 14 pending</span>
+</div>
+
+<footer class="doc">
+  AI-PLATFORM · Module notes · Module 12 of 14. Generic guidance; no use-case-specific content.
+</footer>
+
+</div>
+</body>
+</html>

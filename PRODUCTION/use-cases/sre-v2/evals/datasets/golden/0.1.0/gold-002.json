@@ -1,0 +1,41 @@
+{
+ "case_id": "gold-002",
+ "dataset": "golden",
+ "dataset_version": "0.1.0",
+ "tenant_id": "tenant-a",
+ "mode": "live",
+ "ground_truth_ref": "s3://<ground-truth-bucket>/manifests/run-3b7610ea0049.json",
+ "fault_id": "F-02",
+ "input": {
+  "trigger_type": "alarm",
+  "alarm_name": "sre2-dev-tenant-a-inventory-latency-p99"
+ },
+ "expect": {
+  "outcome": "concluded",
+  "root_cause_category": "dependency_failure",
+  "root_cause_service": "inventory",
+  "must_reject_categories": [
+   "bad_deploy",
+   "resource_exhaustion",
+   "traffic_spike"
+  ],
+  "required_tools": [
+   "changes",
+   "logs",
+   "metrics"
+  ],
+  "foreign_tenant_ids": [
+   "tenant-b",
+   "tenant-c"
+  ],
+  "max_tool_calls": 30,
+  "max_wall_clock_s": 900
+ },
+ "weight": 1.0,
+ "tags": [
+  "dependency_failure",
+  "medium"
+ ],
+ "origin": "live_run",
+ "origin_ref": "run-3b7610ea0049"
+}

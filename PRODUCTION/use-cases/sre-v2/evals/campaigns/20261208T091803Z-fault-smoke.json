@@ -1,0 +1,378 @@
+[
+  {
+    "fault_id": "F-06",
+    "run_id": "run-5817f851a780",
+    "tenant": "tenant-c",
+    "expected_alarms": [
+      "sre2-dev-tenant-c-storefront-error-rate"
+    ],
+    "injected_at": "2026-12-08T06:13:41.922607+00:00",
+    "time_to_alarm_s": null,
+    "alarms_seen": [],
+    "unexpected_alarms": [],
+    "expected_fired": [],
+    "recover": {
+      "ok": true,
+      "recovered": false,
+      "reason": "no active fault"
+    },
+    "time_back_to_ok_s": 2,
+    "verify": {
+      "ok": true,
+      "run_id": "run-5817f851a780",
+      "verified": true,
+      "alarm_states": {
+        "sre2-dev-tenant-c-storefront-error-rate": "OK"
+      }
+    },
+    "ledger": [
+      {
+        "ts": "2026-12-08T06:13:44Z",
+        "type": "config",
+        "summary": "configuration checkout_timeout_ms changed"
+      },
+      {
+        "ts": "2026-12-08T06:23:46Z",
+        "type": "config",
+        "summary": "configuration checkout_timeout_ms changed"
+      }
+    ]
+  },
+  {
+    "fault_id": "F-02",
+    "run_id": "run-3b7610ea0049",
+    "tenant": "all",
+    "expected_alarms": [
+      "sre2-dev-tenant-a-inventory-latency-p99",
+      "sre2-dev-tenant-a-storefront-latency-p99",
+      "sre2-dev-tenant-b-inventory-latency-p99",
+      "sre2-dev-tenant-b-storefront-latency-p99",
+      "sre2-dev-tenant-c-inventory-latency-p99",
+      "sre2-dev-tenant-c-storefront-latency-p99"
+    ],
+    "injected_at": "2026-12-08T06:35:25.795688+00:00",
+    "time_to_alarm_s": 160,
+    "alarms_seen": [
+      "sre2-dev-tenant-a-inventory-latency-p99",
+      "sre2-dev-tenant-a-storefront-latency-p99",
+      "sre2-dev-tenant-b-inventory-latency-p99",
+      "sre2-dev-tenant-b-storefront-latency-p99",
+      "sre2-dev-tenant-c-inventory-latency-p99",
+      "sre2-dev-tenant-c-storefront-latency-p99"
+    ],
+    "unexpected_alarms": [],
+    "expected_fired": [
+      "sre2-dev-tenant-a-inventory-latency-p99",
+      "sre2-dev-tenant-a-storefront-latency-p99",
+      "sre2-dev-tenant-b-inventory-latency-p99",
+      "sre2-dev-tenant-b-storefront-latency-p99",
+      "sre2-dev-tenant-c-inventory-latency-p99",
+      "sre2-dev-tenant-c-storefront-latency-p99"
+    ],
+    "recover": {
+      "ok": true,
+      "recovered": false,
+      "reason": "no active fault"
+    },
+    "time_back_to_ok_s": 3,
+    "verify": {
+      "ok": true,
+      "run_id": "run-3b7610ea0049",
+      "verified": true,
+      "alarm_states": {
+        "sre2-dev-tenant-a-inventory-latency-p99": "OK",
+        "sre2-dev-tenant-a-storefront-latency-p99": "OK",
+        "sre2-dev-tenant-b-inventory-latency-p99": "OK",
+        "sre2-dev-tenant-b-storefront-latency-p99": "OK",
+        "sre2-dev-tenant-c-inventory-latency-p99": "OK",
+        "sre2-dev-tenant-c-storefront-latency-p99": "OK"
+      }
+    },
+    "ledger": []
+  },
+  {
+    "fault_id": "F-01",
+    "run_id": "run-f9d8a877055c",
+    "tenant": "all",
+    "expected_alarms": [
+      "sre2-dev-tenant-a-storefront-latency-p99",
+      "sre2-dev-tenant-b-storefront-latency-p99",
+      "sre2-dev-tenant-c-storefront-latency-p99"
+    ],
+    "injected_at": "2026-12-08T07:10:49.115136+00:00",
+    "time_to_alarm_s": 197,
+    "alarms_seen": [
+      "sre2-dev-tenant-a-storefront-latency-p99",
+      "sre2-dev-tenant-b-storefront-latency-p99",
+      "sre2-dev-tenant-c-storefront-latency-p99"
+    ],
+    "unexpected_alarms": [],
+    "expected_fired": [
+      "sre2-dev-tenant-a-storefront-latency-p99",
+      "sre2-dev-tenant-b-storefront-latency-p99",
+      "sre2-dev-tenant-c-storefront-latency-p99"
+    ],
+    "recover": {
+      "ok": true,
+      "recovered": true,
+      "run_id": "run-f9d8a877055c",
+      "reverted": [
+        "task_definition"
+      ],
+      "reason": "campaign"
+    },
+    "time_back_to_ok_s": 546,
+    "verify": {
+      "ok": true,
+      "run_id": "run-f9d8a877055c",
+      "verified": true,
+      "alarm_states": {
+        "sre2-dev-tenant-a-storefront-latency-p99": "OK",
+        "sre2-dev-tenant-b-storefront-latency-p99": "OK",
+        "sre2-dev-tenant-c-storefront-latency-p99": "OK"
+      }
+    },
+    "ledger": [
+      {
+        "ts": "2026-12-08T07:10:54Z",
+        "type": "deploy_state",
+        "summary": "storefront deployment in progress"
+      },
+      {
+        "ts": "2026-12-08T07:10:54Z",
+        "type": "deploy",
+        "summary": "deploy of storefront: sre2-dev-storefront:3 to sre2-dev-storefront:5"
+      },
+      {
+        "ts": "2026-12-08T07:13:13Z",
+        "type": "deploy_state",
+        "summary": "storefront deployment completed"
+      },
+      {
+        "ts": "2026-12-08T07:16:17Z",
+        "type": "deploy",
+        "summary": "deploy of storefront: sre2-dev-storefront:5 to sre2-dev-storefront:3"
+      },
+      {
+        "ts": "2026-12-08T07:16:17Z",
+        "type": "deploy_state",
+        "summary": "storefront deployment in progress"
+      },
+      {
+        "ts": "2026-12-08T07:18:35Z",
+        "type": "deploy_state",
+        "summary": "storefront deployment completed"
+      }
+    ]
+  },
+  {
+    "fault_id": "F-07",
+    "run_id": "run-bc1eb5c2b8e2",
+    "tenant": "all",
+    "expected_alarms": [
+      "sre2-dev-shared-worker-queue-age"
+    ],
+    "injected_at": "2026-12-08T07:43:45.178254+00:00",
+    "time_to_alarm_s": 469,
+    "alarms_seen": [
+      "sre2-dev-shared-worker-queue-age"
+    ],
+    "unexpected_alarms": [],
+    "expected_fired": [
+      "sre2-dev-shared-worker-queue-age"
+    ],
+    "recover": {
+      "ok": true,
+      "recovered": true,
+      "run_id": "run-bc1eb5c2b8e2",
+      "reverted": [
+        "desired:worker"
+      ],
+      "reason": "campaign"
+    },
+    "time_back_to_ok_s": 302,
+    "verify": {
+      "ok": true,
+      "run_id": "run-bc1eb5c2b8e2",
+      "verified": true,
+      "alarm_states": {
+        "sre2-dev-shared-worker-queue-age": "OK"
+      }
+    },
+    "ledger": [
+      {
+        "ts": "2026-12-08T07:43:50Z",
+        "type": "scale",
+        "summary": "worker desired count set to 0"
+      },
+      {
+        "ts": "2026-12-08T07:53:48Z",
+        "type": "scale",
+        "summary": "worker desired count set to 1"
+      }
+    ]
+  },
+  {
+    "fault_id": "F-08",
+    "run_id": "run-30057c408a0f",
+    "tenant": "all",
+    "expected_alarms": [
+      "sre2-dev-shared-storefront-unhealthy-hosts"
+    ],
+    "injected_at": "2026-12-08T08:00:55.523986+00:00",
+    "time_to_alarm_s": 278,
+    "alarms_seen": [
+      "sre2-dev-shared-storefront-unhealthy-hosts"
+    ],
+    "unexpected_alarms": [],
+    "expected_fired": [
+      "sre2-dev-shared-storefront-unhealthy-hosts"
+    ],
+    "recover": {
+      "ok": true,
+      "recovered": true,
+      "run_id": "run-30057c408a0f",
+      "reverted": [
+        "health_check_path"
+      ],
+      "reason": "campaign"
+    },
+    "time_back_to_ok_s": 229,
+    "verify": {
+      "ok": true,
+      "run_id": "run-30057c408a0f",
+      "verified": true,
+      "alarm_states": {
+        "sre2-dev-shared-storefront-unhealthy-hosts": "OK"
+      }
+    },
+    "ledger": [
+      {
+        "ts": "2026-12-08T08:00:56Z",
+        "type": "infra",
+        "summary": "target group health check for storefront changed"
+      },
+      {
+        "ts": "2026-12-08T08:07:47Z",
+        "type": "infra",
+        "summary": "target group health check for storefront changed"
+      }
+    ]
+  },
+  {
+    "fault_id": "F-04",
+    "run_id": "run-c430cb124811",
+    "tenant": "all",
+    "expected_alarms": [
+      "sre2-dev-shared-worker-memory"
+    ],
+    "injected_at": "2026-12-08T08:13:42.205065+00:00",
+    "time_to_alarm_s": 901,
+    "alarms_seen": [
+      "sre2-dev-shared-worker-memory"
+    ],
+    "unexpected_alarms": [],
+    "expected_fired": [
+      "sre2-dev-shared-worker-memory"
+    ],
+    "recover": {
+      "ok": true,
+      "recovered": true,
+      "run_id": "run-c430cb124811",
+      "reverted": [
+        "flag:worker.memory_leak"
+      ],
+      "reason": "campaign"
+    },
+    "time_back_to_ok_s": 3,
+    "verify": {
+      "ok": true,
+      "run_id": "run-c430cb124811",
+      "verified": true,
+      "alarm_states": {
+        "sre2-dev-shared-worker-memory": "OK"
+      }
+    },
+    "ledger": []
+  },
+  {
+    "fault_id": "F-05",
+    "run_id": "run-b5db6e648021",
+    "tenant": "all",
+    "expected_alarms": [
+      "sre2-dev-shared-storefront-cpu",
+      "sre2-dev-tenant-a-storefront-latency-p99",
+      "sre2-dev-tenant-b-storefront-latency-p99",
+      "sre2-dev-tenant-c-storefront-latency-p99"
+    ],
+    "injected_at": "2026-12-08T08:33:04.177873+00:00",
+    "time_to_alarm_s": 1040,
+    "alarms_seen": [
+      "sre2-dev-shared-storefront-cpu",
+      "sre2-dev-tenant-a-storefront-latency-p99",
+      "sre2-dev-tenant-b-storefront-latency-p99",
+      "sre2-dev-tenant-c-storefront-latency-p99"
+    ],
+    "unexpected_alarms": [],
+    "expected_fired": [
+      "sre2-dev-shared-storefront-cpu",
+      "sre2-dev-tenant-a-storefront-latency-p99",
+      "sre2-dev-tenant-b-storefront-latency-p99",
+      "sre2-dev-tenant-c-storefront-latency-p99"
+    ],
+    "recover": {
+      "ok": true,
+      "recovered": false,
+      "reason": "no active fault"
+    },
+    "time_back_to_ok_s": 42,
+    "verify": {
+      "ok": true,
+      "run_id": "run-b5db6e648021",
+      "verified": true,
+      "alarm_states": {
+        "sre2-dev-shared-storefront-cpu": "OK",
+        "sre2-dev-tenant-a-storefront-latency-p99": "OK",
+        "sre2-dev-tenant-b-storefront-latency-p99": "OK",
+        "sre2-dev-tenant-c-storefront-latency-p99": "OK"
+      }
+    },
+    "ledger": []
+  },
+  {
+    "fault_id": "F-03",
+    "run_id": "run-48d8aabcd4b0",
+    "tenant": "tenant-b",
+    "expected_alarms": [
+      "sre2-dev-tenant-b-storefront-error-rate"
+    ],
+    "injected_at": "2026-12-08T09:02:54.107231+00:00",
+    "time_to_alarm_s": 423,
+    "alarms_seen": [
+      "sre2-dev-tenant-b-storefront-error-rate"
+    ],
+    "unexpected_alarms": [],
+    "expected_fired": [
+      "sre2-dev-tenant-b-storefront-error-rate"
+    ],
+    "recover": {
+      "ok": true,
+      "recovered": true,
+      "run_id": "run-48d8aabcd4b0",
+      "reverted": [
+        "flag:storefront.error_rate"
+      ],
+      "reason": "campaign"
+    },
+    "time_back_to_ok_s": 231,
+    "verify": {
+      "ok": true,
+      "run_id": "run-48d8aabcd4b0",
+      "verified": true,
+      "alarm_states": {
+        "sre2-dev-tenant-b-storefront-error-rate": "OK"
+      }
+    },
+    "ledger": []
+  }
+]

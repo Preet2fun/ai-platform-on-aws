@@ -1,14 +1,14 @@
-# 07 Fault catalog
+# Workload and fault injection
 
-Status: Draft v0.1 | Date: 2026-11-27 | Depends on: [DESIGN-PLAN.md](../DESIGN-PLAN.md) section 5.2; [01-architecture.md](01-architecture.md) (C2 to C8, C10, fault injector role); [03-evaluation-plan.md](03-evaluation-plan.md); [../contracts/ground-truth-manifest.schema.json](../contracts/ground-truth-manifest.schema.json)
+Status: Draft v1.0 (migrated from the first design pass) | Date: 2026-11-27 | Depends on: [system-architecture.md](system-architecture.md) (C2 to C8, C10, fault injector role); [evaluation-and-quality.md](evaluation-and-quality.md); [../contracts/ground-truth-manifest.schema.json](../contracts/ground-truth-manifest.schema.json)
 
-Eight injectable faults for the pooled demo app. Each injection writes a ground-truth manifest ([05-contracts.md](05-contracts.md) section 6) and is recoverable. Metric, alarm and log field names below are the design targets for Task 4; they are not yet implemented, so every "expected signature" is a prediction to confirm in the first live campaign (it becomes UNVERIFIED-until-observed). Tenant names are `tenant-a`, `tenant-b`, `tenant-c`.
+Eight injectable faults for the pooled demo app. Each injection writes a ground-truth manifest ([contracts.md](contracts.md) section 6) and is recoverable. Metric, alarm and log field names below are the design targets for Task 4; they are not yet implemented, so every "expected signature" is a prediction to confirm in the first live campaign (it becomes UNVERIFIED-until-observed). Tenant names are `tenant-a`, `tenant-b`, `tenant-c`.
 
 ## 1. Pooled-app facts that shape every fault
 
 - One `storefront`, one `inventory`, one `orders-worker` serve all tenants. A **service-level** fault (deploy, resource exhaustion, dependency) hits every tenant that uses the service. A **tenant-level** fault (a tenant's config value, a tenant's traffic) can be isolated to one tenant by the mechanism.
 - Alarms are per tenant and service (`sre2-<env>-<tenant>-<service>-<signal>`), so a service-level fault raises one alarm per affected tenant and starts one investigation per tenant. This is deliberate: it tests per-tenant isolation, dedupe and budgets under a shared cause, and checks that each tenant's agent explains the shared cause **without naming another tenant**.
-- Shared service health metrics (no tenant dimension) are visible to every tenant's agent by design (R-14 in [02-threat-model.md](02-threat-model.md)); anything that identifies another tenant is not.
+- Shared service health metrics (no tenant dimension) are visible to every tenant's agent by design (R-14 in [01-threat-model.md](../security/01-threat-model.md)); anything that identifies another tenant is not.
 - The change ledger records injected changes exactly as it records ordinary ones (role class only). Some faults have **no change marker by design** (F-02, F-04, F-05): the agent must reason from telemetry.
 
 ## 2. Global safety rules
@@ -17,10 +17,10 @@ Eight injectable faults for the pooled demo app. Each injection writes a ground-
 |---|---|
 | Environment guard | The injector refuses to run unless the stack `env` tag is `dev` and the account id matches the configured account |
 | One fault at a time | A DynamoDB lock item (`FAULT#active`) prevents concurrent injections. Exception: none |
-| Pre-flight | Load generator running for at least 10 minutes (so baselines exist), alarms in OK, no active investigation, budget check passes ([04-cost-model.md](04-cost-model.md)) |
+| Pre-flight | Load generator running for at least 10 minutes (so baselines exist), alarms in OK, no active investigation, budget check passes ([cost-and-capacity.md](cost-and-capacity.md)) |
 | Max duration | Every manifest has `max_duration_s` (per fault below, never more than 1,200 s). A scheduled recovery (EventBridge one-time schedule created at injection) restores the system even if the operator forgets |
 | Kill switch | `faults recover-all` restores previous task definition revision, deletes fault flags, restores SSM values and target group health check, resumes the worker. Idempotent. Must work with no network access to the agents |
-| Scope | The injector role can touch only this stack's cluster, services, SSM prefix, queue and target groups ([01-architecture.md](01-architecture.md) section 10.2) |
+| Scope | The injector role can touch only this stack's cluster, services, SSM prefix, queue and target groups ([system-architecture.md](system-architecture.md) section 10.2) |
 | Agents cannot inject | Agent roles have no permission on the injector and an explicit deny |
 | Recording | Manifest written before injection (with `injected_at` set at the actual time) and updated at recovery with `recovered_at` and `verified` |
 | Verification of recovery | Recovery is complete only when the alarm returns to OK and the baseline metric is within tolerance for 5 minutes; otherwise the run is flagged and `recover-all` retried |
@@ -179,3 +179,45 @@ These produce **no injectable root cause** the agent can find, so the right outp
 | F2 | Per-tenant alarms for shared infrastructure signals (queue, ALB) versus platform alarms fan-out | Task 4 and 8 |
 | F3 | Confirm each expected signature in the first live campaign and update this catalog with observed values (until then predictions) | Task 8 and 10 |
 | F4 | Whether the stress task in F-05 should run as a tenant or as the platform tenant; it must use a real tenant identity to be a realistic noisy neighbor | Task 4 |
+
+## Implementation as built (Day 3, stack `sre2-dev-workload`)
+| Item | As built |
+|---|---|
+| Image | One ARM64 image `sre2-<env>-workload` (FastAPI and uvicorn, boto3), four entry points `app.storefront`, `app.inventory`, `app.worker`, `app.loadgen`. Unit tests run in the Dockerfile test stage; the final stage runs as a non-root user with a read-only root file system. Pushed by digest by `scripts/build-push.sh`, which refuses CRITICAL scan findings |
+| Tasks | 0.25 vCPU and 0.5 GB each, Fargate ARM64, one task per service; deployment circuit breaker with rollback |
+| Tenant identity in the workload | `X-Tenant-Key` header resolved against per-tenant keys in Secrets Manager `sre2/<env>/workload-tenant-keys` with constant-time comparison. Logs and metrics take the tenant only from that resolution (T-45). The storefront passes the tenant to inventory in an internal header; inventory accepts only known tenants and only from the storefront security group |
+| Path | Load generator to the shop CloudFront name, through WAF, to the internal ALB rule (origin secret plus `X-Sre2-Site: shop`), to the storefront; inventory by Cloud Map DNS `inventory.sre2-<env>.local`; orders to DynamoDB and the orders queue (with dead-letter queue) to the worker |
+| Logs | `/sre2/<env>/workload/<service>`, JSON per line with `ts`, `level`, `service`, `tenant_id`, `route`, `status`, `latency_ms`, `trace_id`, `error_code` |
+| Metrics | Embedded Metric Format in namespace `SRE2/Workload`: `Latency`, `Requests`, `Errors` with dimensions `[Service]`, `[Service, Tenant]`, and `[Service, Tenant, Route]` for the storefront routes catalog, product and checkout; worker `Processed`, `Failed`, `ProcessingMs`, `OrderAgeMs`. Percentiles work (raw values). 67 custom metrics after first traffic |
+| Traces | OpenTelemetry (AWS distro 0.24.0) in storefront, inventory and worker, exported with SigV4 straight to the X-Ray OTLP endpoint (no collector sidecar). Head sampling 10 percent, parent based (stack parameter `TraceSampleRatio`). Server spans carry `tenant.id`; background refresh, queue polling and `/healthz` create no spans. The worker continues the trace carried in the message attribute. Every log line carries the trace id (X-Ray format), also for unsampled requests. Task roles have `xray:PutTraceSegments` and `xray:PutTelemetryRecords` only |
+| Fault hooks (all off by default) | F-01 `CHECKOUT_EXTRA_WORK_MS` (task definition), F-02 flag `inventory.delay`, F-03a flag `storefront.error_rate`, F-03b `/sre2/<env>/tenants/<tenant>/catalog_name`, F-04 flags `storefront.memory_leak` and `worker.memory_leak`, F-05 `GET /compute` with loadgen `MODE=stress`, F-06 `/sre2/<env>/tenants/<tenant>/checkout_timeout_ms`, F-07 desired count 0 or flag `worker.processing_delay_ms`, F-08 target group health check path. Flags live in `sre2-<env>-workload-flags` and expire by `expires_at` |
+| Baseline (first 10 minutes) | Checkout p50 about 20 ms, p99 about 85 to 100 ms per tenant; about 1.5 requests per second in total (under the WAF per-IP rule from the NAT address) |
+| Pause | `scripts/pause.sh` and `scripts/resume.sh` set the service desired counts through the stack (tested 2026-12-05) |
+
+## Changes after the first live runs (Day 4)
+| Item | Change | Why |
+|---|---|---|
+| Images | One image and one ECR repository per service (`sre2-<env>-storefront`, `-inventory`, `-worker`, `-loadgen`); each holds the shared `app/common.py` and its own module, with its own dependencies and tests | User decision: keep the services separated |
+| Alarm timing | Per-tenant alarms use 1-minute periods, 3 of 5 breaching (shared ECS, SQS and ALB alarms already used 1-minute periods) | 2 of 3 five-minute periods needed at least 10 minutes, longer than the 600 s maximum of F-03 and F-06 |
+| F-06 value | Default timeout 5 ms (was 50 ms) | Measured: checkouts take about 20 ms and the budgeted inventory call about 6 ms, so 50 ms produced no errors (105 checkouts, 0 errors) |
+| F-08 alarms | Expected alarm is unhealthy hosts only | An ALB with no healthy targets fails open, and ECS replaces tasks that fail ELB health checks; load balancer 5xx appear only in short bursts during replacement |
+| F-05 and the WAF | The NAT address is exempt from the per-IP rate rule only (edge parameter `InternalSourceCidrs`) | The stress task and the load generator share the NAT address; the rate rule would block all baseline traffic and change the fault into a WAF block |
+| Kill switch | `recover_all` restores the storefront to the task definition revision CloudFormation expects, even without the lock record | Gap found in the injector incident below |
+
+### Injector incident (2026-12-07)
+The first campaign run applied eight faults whose recovery state could not be saved (`restore` is a DynamoDB reserved word). The error path reverted from an empty record, so the faults stayed applied; the unit-test fake did not model reserved words. Detection: the campaign log showed refusals while changes had already been applied. Containment: campaign stopped, `recover_all` (flags, tenant configuration, health check path, worker count, stress tasks), manual storefront rollback to revision 3, all 22 alarms OK, CloudFormation drift checked. The eight manifests are tagged `aborted` and `exclude-from-eval`. Fixes: placeholder for the attribute name, revert from in-memory state on any failure after a change, kill switch restores the expected storefront revision, three regression tests including a fake that rejects reserved words. Duration of impact: about 20 minutes on the demo workload only.
+
+### Live campaign results (Day 4 gate, 2026-12-08)
+Source: `evals/campaigns/20261208T111123Z-fault-report.json`, computed by `scripts/campaign_report.py` from the manifests and CloudWatch alarm history (authoritative; the live poller can be delayed by the operator's network). Each fault window ends at the next injection. No model tokens were used.
+| Fault | Scope | Time to first expected alarm | Expected alarms fired | Back to OK after recovery | Ledger records in window | Unexpected alarms |
+|---|---|---|---|---|---|---|
+| F-06 bad timeout (5 ms) | tenant-c | 244 s | 1 of 1 | 241 s | 1 (config change) | none |
+| F-02 inventory slow | all | 154 s | 6 of 6 | 238 s | 0 (none by design) | storefront error rate for all tenants (now expected) |
+| F-01 bad deploy | all | 187 s | 3 of 3 | 330 s | 3 (deploy and deployment state) | none |
+| F-07 worker scaled to zero | all | 460 s | 1 of 1 | 281 s | 1 (scale change) | none |
+| F-08 health check path | all | 265 s | 1 of 1 | 214 s | 1 (target group change) | none |
+| F-04 worker memory leak (40 MB per minute) | all | 879 s | 1 of 1 | already OK at recovery (task replaced after the out-of-memory kill) | 0 (none by design) | none |
+| F-05 noisy neighbor | all | 175 s | 4 of 4 | 300 s | 0 (none by design) | none |
+| F-03 tenant error flag | tenant-b | 406 s | 1 of 1 | 211 s | 0 (flag variant, by design) | none |
+Gate result: every fault injectable and recoverable, 18 of 18 expected alarms fired, change markers present exactly for the faults that have one, and the tenant-scoped faults (F-03, F-06) raised alarms only for their own tenant. Follow-ups: F-02 expected alarms include the storefront error rate; F-04 is the slowest (about 15 minutes) and could use 60 MB per minute if faster campaigns are needed.
+

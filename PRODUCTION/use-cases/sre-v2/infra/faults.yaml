@@ -1,0 +1,163 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: SRE v2 fault injector (C6) - Lambda with a scoped role, one-time recovery schedules and the scheduler role. Design - workload-and-fault-injection.md section 2. Agent roles never get permission to invoke it.
+
+Parameters:
+  Env:
+    Type: String
+    Default: dev
+  FaultsCodeKey:
+    Type: String
+    Description: S3 key of the faults Lambda zip (scripts/package_lambda.py tools/faults faults)
+
+Resources:
+  InjectorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "sre2-${Env}-faults-injector"
+      PermissionsBoundary: !ImportValue { "Fn::Sub": "sre2-${Env}-PermissionBoundaryArn" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }]
+      Policies:
+        - PolicyName: own-log-group-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["logs:CreateLogStream", "logs:PutLogEvents"]
+                Resource: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/sre2-${Env}-faults:*"
+        - PolicyName: inject-into-the-demo-workload-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: EcsServices
+                Effect: Allow
+                Action: ["ecs:DescribeServices", "ecs:UpdateService"]
+                Resource: !Sub "arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:service/sre2-${Env}/*"
+              - Sid: EcsTaskDefinitions
+                Effect: Allow
+                Action: ["ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"]
+                Resource: "*"
+              - Sid: StressTaskRun
+                Effect: Allow
+                Action: ["ecs:RunTask"]
+                Resource: !Sub "arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/sre2-${Env}-loadgen:*"
+                Condition: { ArnEquals: { "ecs:cluster": !Sub "arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:cluster/sre2-${Env}" } }
+              - Sid: TasksInClusterOnly
+                Effect: Allow
+                Action: ["ecs:StopTask", "ecs:DescribeTasks", "ecs:ListTasks"]
+                Resource: "*"
+                Condition: { ArnEquals: { "ecs:cluster": !Sub "arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:cluster/sre2-${Env}" } }
+              - Sid: PassWorkloadRolesToEcsOnly
+                Effect: Allow
+                Action: ["iam:PassRole"]
+                Resource:
+                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/sre2-${Env}-workload-exec"
+                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/sre2-${Env}-workload-storefront"
+                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/sre2-${Env}-workload-loadgen"
+                Condition: { StringEquals: { "iam:PassedToService": ecs-tasks.amazonaws.com } }
+              - Sid: PassSchedulerRole
+                Effect: Allow
+                Action: ["iam:PassRole"]
+                Resource: !GetAtt SchedulerRole.Arn
+                Condition: { StringEquals: { "iam:PassedToService": scheduler.amazonaws.com } }
+              - Sid: TargetGroup
+                Effect: Allow
+                Action: ["elasticloadbalancing:ModifyTargetGroup"]
+                Resource: !Sub "arn:aws:elasticloadbalancing:${AWS::Region}:${AWS::AccountId}:targetgroup/sre2-${Env}-storefront/*"
+              - Sid: DescribeTargetGroups
+                Effect: Allow
+                Action: ["elasticloadbalancing:DescribeTargetGroups"]
+                Resource: "*"
+              - Sid: TenantConfig
+                Effect: Allow
+                Action: ["ssm:GetParameter", "ssm:PutParameter"]
+                Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/sre2/${Env}/tenants/*"
+              - Sid: Flags
+                Effect: Allow
+                Action: ["dynamodb:PutItem", "dynamodb:DeleteItem", "dynamodb:Scan"]
+                Resource: !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/sre2-${Env}-workload-flags"
+              - Sid: FaultLockOnly
+                Effect: Allow
+                Action: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"]
+                Resource: !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/sre2-${Env}-guard"
+                Condition: { "ForAllValues:StringEquals": { "dynamodb:LeadingKeys": ["FAULT"] } }
+              - Sid: Manifests
+                Effect: Allow
+                Action: ["s3:PutObject", "s3:GetObject"]
+                Resource: !Sub "arn:aws:s3:::sre2-${Env}-${AWS::AccountId}-groundtruth/manifests/*"
+              - Sid: DataKey
+                Effect: Allow
+                Action: ["kms:Decrypt", "kms:GenerateDataKey"]
+                Resource: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" }
+              - Sid: Alarms
+                Effect: Allow
+                Action: ["cloudwatch:DescribeAlarms"]
+                Resource: "*"
+              - Sid: ReadExpectedStorefrontRevision
+                Effect: Allow
+                Action: ["cloudformation:DescribeStackResource"]
+                Resource: !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/sre2-${Env}-workload/*"
+              - Sid: RecoverySchedules
+                Effect: Allow
+                Action: ["scheduler:CreateSchedule", "scheduler:DeleteSchedule"]
+                Resource: !Sub "arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/default/sre2-${Env}-recover-*"
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: faults }]
+
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "sre2-${Env}-faults-scheduler"
+      PermissionsBoundary: !ImportValue { "Fn::Sub": "sre2-${Env}-PermissionBoundaryArn" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: "sts:AssumeRole"
+            Condition: { StringEquals: { "aws:SourceAccount": !Ref "AWS::AccountId" } }
+      Policies:
+        - PolicyName: invoke-injector
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: "lambda:InvokeFunction"
+                Resource: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:sre2-${Env}-faults"
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: faults }]
+
+  InjectorLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/sre2-${Env}-faults"
+      RetentionInDays: 90
+      KmsKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-LogsKeyArn" }
+  InjectorFn:
+    Type: AWS::Lambda::Function
+    DependsOn: InjectorLogs
+    Properties:
+      FunctionName: !Sub "sre2-${Env}-faults"
+      Description: SRE v2 fault injector (operator and recovery schedules only)
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: handler.handler
+      Role: !GetAtt InjectorRole.Arn
+      Timeout: 120
+      MemorySize: 256
+      ReservedConcurrentExecutions: 1
+      Environment:
+        Variables:
+          SRE2_ENV: !Ref Env
+          ALLOWED_ACCOUNT: !Ref "AWS::AccountId"
+          CLUSTER_NAME: !Sub "sre2-${Env}"
+          FLAGS_TABLE: !Sub "sre2-${Env}-workload-flags"
+          GUARD_TABLE: !Sub "sre2-${Env}-guard"
+          GROUNDTRUTH_BUCKET: !Sub "sre2-${Env}-${AWS::AccountId}-groundtruth"
+          STOREFRONT_TG_NAME: !Sub "sre2-${Env}-storefront"
+          SCHEDULER_ROLE_ARN: !GetAtt SchedulerRole.Arn
+      Code: { S3Bucket: !ImportValue { "Fn::Sub": "sre2-${Env}-ArtifactsBucket" }, S3Key: !Ref FaultsCodeKey }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: faults }]
+
+Outputs:
+  FaultsFunctionName: { Value: !Ref InjectorFn, Export: { Name: !Sub "sre2-${Env}-FaultsFunctionName" } }
+  FaultsFunctionArn: { Value: !GetAtt InjectorFn.Arn, Export: { Name: !Sub "sre2-${Env}-FaultsFunctionArn" } }

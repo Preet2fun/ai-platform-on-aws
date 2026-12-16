@@ -1,0 +1,262 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: SRE v2 trigger - alarm rule, queue with dead-letter queue, trigger Lambda (alarm to supervisor), sweeper schedule (orchestration-and-workflows.md sections 2 and 6, D31).
+Parameters:
+  Env:
+    Type: String
+    Default: dev
+  TriggerCodeKey:
+    Type: String
+    Description: S3 key in the artifacts bucket from scripts/package_lambda.py tools/trigger trigger
+  RatePerHour:
+    Type: Number
+    Default: 6
+Resources:
+  # ---------------- queue ----------------
+  Dlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "sre2-${Env}-trigger-dlq"
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: trigger }]
+  Queue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "sre2-${Env}-trigger"
+      SqsManagedSseEnabled: true
+      VisibilityTimeout: 960              # longer than the trigger's 900-second timeout
+      MessageRetentionPeriod: 86400
+      RedrivePolicy: { deadLetterTargetArn: !GetAtt Dlq.Arn, maxReceiveCount: 3 }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: trigger }]
+  QueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref Queue]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AlarmRuleOnly
+            Effect: Allow
+            Principal: { Service: events.amazonaws.com }
+            Action: "sqs:SendMessage"
+            Resource: !GetAtt Queue.Arn
+            Condition: { ArnEquals: { "aws:SourceArn": !GetAtt AlarmRule.Arn } }
+  AlarmRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub "sre2-${Env}-alarm-to-trigger"
+      Description: SRE v2 tenant and shared alarms entering ALARM start an investigation
+      EventPattern:
+        source: [aws.cloudwatch]
+        detail-type: [CloudWatch Alarm State Change]
+        detail:
+          alarmName: [{ prefix: !Sub "sre2-${Env}-tenant-" }, { prefix: !Sub "sre2-${Env}-shared-" }]
+          state: { value: [ALARM] }
+      Targets: [{ Id: queue, Arn: !GetAtt Queue.Arn }]
+  # ---------------- trigger Lambda ----------------
+  TriggerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "sre2-${Env}-trigger"
+      PermissionsBoundary: !ImportValue { "Fn::Sub": "sre2-${Env}-PermissionBoundaryArn" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }]
+      Policies:
+        - PolicyName: own-log-group-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["logs:CreateLogStream", "logs:PutLogEvents"]
+                Resource: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/sre2-${Env}-trigger:*"
+        - PolicyName: trigger
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Queue
+                Effect: Allow
+                Action: ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes", "sqs:SendMessage"]
+                Resource: !GetAtt Queue.Arn
+              - Sid: RegistryRead
+                Effect: Allow
+                Action: ["dynamodb:Scan"]
+                Resource: !Sub ["arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${T}", { T: !ImportValue { "Fn::Sub": "sre2-${Env}-TenantsTable" } }]
+              - Sid: QueuedRecordsAndSweep
+                Effect: Allow
+                Action: ["dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query"]
+                Resource:
+                  - !Sub ["arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${T}", { T: !ImportValue { "Fn::Sub": "sre2-${Env}-InvestigationsTable" } }]
+                  - !Sub ["arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${T}/index/gsi-status-time", { T: !ImportValue { "Fn::Sub": "sre2-${Env}-InvestigationsTable" } }]
+              - Sid: RateAndSlots
+                Effect: Allow
+                Action: ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:Query", "dynamodb:DeleteItem"]
+                Resource: !Sub ["arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${T}", { T: !ImportValue { "Fn::Sub": "sre2-${Env}-GuardTable" } }]
+                Condition: { "ForAllValues:StringLike": { "dynamodb:LeadingKeys": ["RATE#*", "CONC#*"] } }
+              - Sid: AlarmCheck
+                Effect: Allow
+                Action: ["cloudwatch:DescribeAlarms", "cloudwatch:GetMetricData"]
+                Resource: "*"
+              - Sid: MachineClientSecrets
+                Effect: Allow
+                Action: ["cognito-idp:DescribeUserPoolClient"]
+                Resource: !ImportValue { "Fn::Sub": "sre2-${Env}-UserPoolArn" }
+              - { Sid: DataKey, Effect: Allow, Action: ["kms:Decrypt", "kms:GenerateDataKey"], Resource: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: trigger }]
+  TriggerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/sre2-${Env}-trigger"
+      RetentionInDays: 30
+      KmsKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-LogsKeyArn" }
+  TriggerFn:
+    Type: AWS::Lambda::Function
+    DependsOn: TriggerLogs
+    Properties:
+      FunctionName: !Sub "sre2-${Env}-trigger"
+      Description: Alarm to supervisor (dedupe, rate limit, queued record, machine token) and the sweeper
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: handler.handler
+      Role: !GetAtt TriggerRole.Arn
+      Timeout: 900
+      MemorySize: 256
+      ReservedConcurrentExecutions: 2
+      LoggingConfig: { LogGroup: !Ref TriggerLogs }
+      Environment:
+        Variables:
+          SRE2_ENV: !Ref Env
+          QUEUE_URL: !Ref Queue
+          RATE_PER_HOUR: !Ref RatePerHour
+          TENANTS_TABLE: !ImportValue { "Fn::Sub": "sre2-${Env}-TenantsTable" }
+          INVESTIGATIONS_TABLE: !ImportValue { "Fn::Sub": "sre2-${Env}-InvestigationsTable" }
+          GUARD_TABLE: !ImportValue { "Fn::Sub": "sre2-${Env}-GuardTable" }
+          USER_POOL_ID: !ImportValue { "Fn::Sub": "sre2-${Env}-UserPoolId" }
+          COGNITO_DOMAIN: !ImportValue { "Fn::Sub": "sre2-${Env}-CognitoDomain" }
+          SUPERVISOR_RUNTIME_ARN: !ImportValue { "Fn::Sub": "sre2-${Env}-SupervisorRuntimeArn" }
+      Code: { S3Bucket: !ImportValue { "Fn::Sub": "sre2-${Env}-ArtifactsBucket" }, S3Key: !Ref TriggerCodeKey }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: trigger }]
+  TriggerQueueMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      FunctionName: !Ref TriggerFn
+      EventSourceArn: !GetAtt Queue.Arn
+      BatchSize: 1
+      ScalingConfig: { MaximumConcurrency: 2 }
+  # ---------------- sweeper (same code, sweep entry point) ----------------
+  SweeperFn:
+    Type: AWS::Lambda::Function
+    DependsOn: SweeperLogs
+    Properties:
+      FunctionName: !Sub "sre2-${Env}-sweeper"
+      Description: Re-dispatch queued investigations once; time out stalled ones
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: handler.sweep
+      Role: !GetAtt SweeperRole.Arn
+      Timeout: 60
+      MemorySize: 256
+      ReservedConcurrentExecutions: 1
+      LoggingConfig: { LogGroup: !Ref SweeperLogs }
+      Environment:
+        Variables:
+          SRE2_ENV: !Ref Env
+          QUEUE_URL: !Ref Queue
+          TENANTS_TABLE: !ImportValue { "Fn::Sub": "sre2-${Env}-TenantsTable" }
+          INVESTIGATIONS_TABLE: !ImportValue { "Fn::Sub": "sre2-${Env}-InvestigationsTable" }
+          GUARD_TABLE: !ImportValue { "Fn::Sub": "sre2-${Env}-GuardTable" }
+      Code: { S3Bucket: !ImportValue { "Fn::Sub": "sre2-${Env}-ArtifactsBucket" }, S3Key: !Ref TriggerCodeKey }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: trigger }]
+  SweeperLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/sre2-${Env}-sweeper"
+      RetentionInDays: 30
+      KmsKeyId: !ImportValue { "Fn::Sub": "sre2-${Env}-LogsKeyArn" }
+  SweeperRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "sre2-${Env}-sweeper"
+      PermissionsBoundary: !ImportValue { "Fn::Sub": "sre2-${Env}-PermissionBoundaryArn" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }]
+      Policies:
+        - PolicyName: own-log-group-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["logs:CreateLogStream", "logs:PutLogEvents"]
+                Resource: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/sre2-${Env}-sweeper:*"
+        - PolicyName: sweeper
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Sid: Requeue, Effect: Allow, Action: ["sqs:SendMessage"], Resource: !GetAtt Queue.Arn }
+              - Sid: RegistryRead
+                Effect: Allow
+                Action: ["dynamodb:Scan"]
+                Resource: !Sub ["arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${T}", { T: !ImportValue { "Fn::Sub": "sre2-${Env}-TenantsTable" } }]
+              - Sid: Records
+                Effect: Allow
+                Action: ["dynamodb:UpdateItem", "dynamodb:Query"]
+                Resource:
+                  - !Sub ["arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${T}", { T: !ImportValue { "Fn::Sub": "sre2-${Env}-InvestigationsTable" } }]
+                  - !Sub ["arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${T}/index/gsi-status-time", { T: !ImportValue { "Fn::Sub": "sre2-${Env}-InvestigationsTable" } }]
+              - Sid: FreeSlots
+                Effect: Allow
+                Action: ["dynamodb:Query", "dynamodb:DeleteItem"]
+                Resource: !Sub ["arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${T}", { T: !ImportValue { "Fn::Sub": "sre2-${Env}-GuardTable" } }]
+                Condition: { "ForAllValues:StringLike": { "dynamodb:LeadingKeys": ["CONC#*"] } }
+              - { Sid: DataKey, Effect: Allow, Action: ["kms:Decrypt", "kms:GenerateDataKey"], Resource: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: trigger }]
+  SweeperSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub "sre2-${Env}-sweeper"
+      ScheduleExpression: rate(2 minutes)
+      Targets: [{ Id: sweeper, Arn: !GetAtt SweeperFn.Arn }]
+  SweeperPermission:
+    Type: AWS::Lambda::Permission
+    Properties: { FunctionName: !Ref SweeperFn, Action: "lambda:InvokeFunction", Principal: events.amazonaws.com, SourceArn: !GetAtt SweeperSchedule.Arn }
+  # ---------------- alarms (linked to runbooks) ----------------
+  DlqAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "sre2-${Env}-platform-trigger-dlq"
+      AlarmDescription: Alarm messages failed 3 times and reached the dead-letter queue (runbook RB-11)
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{ Name: QueueName, Value: !GetAtt Dlq.QueueName }]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!ImportValue { "Fn::Sub": "sre2-${Env}-AlarmTopicArn" }]
+  TriggerErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "sre2-${Env}-platform-trigger-errors"
+      AlarmDescription: The trigger or sweeper Lambda raised errors (runbook RB-11)
+      Metrics:
+        - Id: e
+          Expression: "t + s"
+        - Id: t
+          ReturnData: false
+          MetricStat: { Metric: { Namespace: AWS/Lambda, MetricName: Errors, Dimensions: [{ Name: FunctionName, Value: !Ref TriggerFn }] }, Period: 300, Stat: Sum }
+        - Id: s
+          ReturnData: false
+          MetricStat: { Metric: { Namespace: AWS/Lambda, MetricName: Errors, Dimensions: [{ Name: FunctionName, Value: !Ref SweeperFn }] }, Period: 300, Stat: Sum }
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!ImportValue { "Fn::Sub": "sre2-${Env}-AlarmTopicArn" }]
+Outputs:
+  QueueUrl: { Value: !Ref Queue }
+  DlqUrl: { Value: !Ref Dlq }
+  TriggerFunctionName: { Value: !Ref TriggerFn }
+  SweeperFunctionName: { Value: !Ref SweeperFn }

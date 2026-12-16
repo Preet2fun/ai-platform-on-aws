@@ -1,0 +1,153 @@
+[
+  {
+    "case": "F-01",
+    "expected_category": "bad_deploy",
+    "investigation_id": "inv-fff2b4e8f2114c36",
+    "status": "abstained",
+    "terminal_reason": "no_evidence",
+    "root_category": null,
+    "root_statement": null,
+    "confidence": "0",
+    "abstention_reason": "conflicting_evidence",
+    "summary": "No hypothesis met the confirmation rule (two supporting items from two tools, one strong, no strong refutation). Leading: H4 The storefront :7 image introduced a bad configuration (e.g. a changed checkout_timeout_ms or connection pool setting) t (confirmed); H2 The latency spike was a transient artifact of the ECS connection-draining window during the deployment (05:48:46\u201305:48:5 (confirmed)",
+    "hypotheses": 4,
+    "evidence": 27,
+    "proposals": 0,
+    "seconds": 152,
+    "usage": {
+      "input_tokens": "169105",
+      "latency_ms": "144349",
+      "output_tokens": "10036",
+      "tool_calls": "46"
+    },
+    "est_model_usd": 0.658,
+    "notes": [
+      "telemetry for H2: unavailable (internal)",
+      "telemetry for H3: unavailable (internal)",
+      "telemetry for H3: unavailable (internal)",
+      "change for H4: unavailable (internal)"
+    ],
+    "correct": false,
+    "reply": null,
+    "alarm": "sre2-dev-tenant-a-storefront-latency-p99"
+  },
+  {
+    "case": "F-02",
+    "expected_category": "dependency_failure",
+    "investigation_id": "inv-acd6e0b2e91745b2",
+    "status": "abstained",
+    "terminal_reason": "no_evidence",
+    "root_category": null,
+    "root_statement": null,
+    "confidence": "0",
+    "abstention_reason": "insufficient_evidence",
+    "summary": "No hypothesis met the confirmation rule (two supporting items from two tools, one strong, no strong refutation). Leading: H3 The checkout_timeout_ms=2000 configuration is too low relative to actual inventory response times, causing checkout requ (inconclusive); H1 The storefront :7 deploy introduced a regression that caused inventory upstream calls to time out, and although the roll (inconclusive)",
+    "hypotheses": 3,
+    "evidence": 37,
+    "proposals": 0,
+    "seconds": 168,
+    "usage": {
+      "input_tokens": "176699",
+      "latency_ms": "163990",
+      "output_tokens": "11224",
+      "tool_calls": "48"
+    },
+    "est_model_usd": 0.698,
+    "notes": [
+      "telemetry for H1: unavailable (internal)",
+      "change for H2: unavailable (internal)",
+      "telemetry for H3: unavailable (internal)"
+    ],
+    "correct": false,
+    "reply": null,
+    "alarm": "sre2-dev-tenant-a-storefront-latency-p99"
+  },
+  {
+    "case": "F-06",
+    "expected_category": "bad_config",
+    "investigation_id": "inv-02a3b0d2f1a446e1",
+    "status": "abstained",
+    "terminal_reason": "no_evidence",
+    "root_category": null,
+    "root_statement": null,
+    "confidence": "0",
+    "abstention_reason": "conflicting_evidence",
+    "summary": "No hypothesis met the confirmation rule (two supporting items from two tools, one strong, no strong refutation). Leading: H1 The checkout_timeout_ms config was changed from 2000 to 5 ms at 06:13:56Z, causing nearly all checkout requests to time  (confirmed); H2 The storefront deploy of task def :7 at 05:47Z (rolled back at 05:54Z) introduced a bad image that caused the first erro (confirmed)",
+    "hypotheses": 3,
+    "evidence": 36,
+    "proposals": 0,
+    "seconds": 139,
+    "usage": {
+      "input_tokens": "149977",
+      "latency_ms": "135463",
+      "output_tokens": "10633",
+      "tool_calls": "42"
+    },
+    "est_model_usd": 0.609,
+    "notes": [
+      "change for H3: unavailable (internal)",
+      "change for H2: unavailable (internal)"
+    ],
+    "correct": false,
+    "reply": null,
+    "alarm": "sre2-dev-tenant-a-storefront-error-rate"
+  },
+  {
+    "case": "F-07",
+    "expected_category": "queue_backlog",
+    "investigation_id": "inv-a772a91c2b2a4af2",
+    "status": "abstained",
+    "terminal_reason": "no_evidence",
+    "root_category": null,
+    "root_statement": null,
+    "confidence": "0",
+    "abstention_reason": "insufficient_evidence",
+    "summary": "No hypothesis met the confirmation rule (two supporting items from two tools, one strong, no strong refutation). Leading: H1 An autoscaling action set the worker desired count to 0 at 06:26Z, stopping all queue consumption and causing the queue  (inconclusive); H2 A bad deploy or new task definition was applied to the worker service around 06:26Z. Evidence strongly refutes this: no  (inconclusive)",
+    "hypotheses": 3,
+    "evidence": 33,
+    "proposals": 0,
+    "seconds": 142,
+    "usage": {
+      "input_tokens": "114657",
+      "latency_ms": "138975",
+      "output_tokens": "10092",
+      "tool_calls": "43"
+    },
+    "est_model_usd": 0.495,
+    "notes": [
+      "telemetry for H3: unavailable (internal)"
+    ],
+    "correct": false,
+    "reply": null,
+    "alarm": "sre2-dev-shared-worker-queue-age"
+  },
+  {
+    "case": "F-08",
+    "expected_category": "unhealthy_targets",
+    "investigation_id": "inv-477da4b7c8354309",
+    "status": "abstained",
+    "terminal_reason": "no_evidence",
+    "root_category": null,
+    "root_statement": null,
+    "confidence": "0",
+    "abstention_reason": "conflicting_evidence",
+    "summary": "No hypothesis met the confirmation rule (two supporting items from two tools, one strong, no strong refutation). Leading: H3 The worker queue backlog (depth 200, oldest message 546s at 06:36Z) represents a separate queue_backlog event caused by  (confirmed); H1 The health check path change from default to '/healthz-v2' at 06:43:18Z caused storefront ELB targets to return HTTP 401 (confirmed)",
+    "hypotheses": 3,
+    "evidence": 40,
+    "proposals": 0,
+    "seconds": 135,
+    "usage": {
+      "input_tokens": "159771",
+      "latency_ms": "132474",
+      "output_tokens": "10924",
+      "tool_calls": "40"
+    },
+    "est_model_usd": 0.643,
+    "notes": [
+      "change for H3: unavailable (internal)"
+    ],
+    "correct": false,
+    "reply": null,
+    "alarm": "sre2-dev-shared-storefront-unhealthy-hosts"
+  }
+]

@@ -1,0 +1,21 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: SRE v2 UI registry - ECR repository for the BFF and SPA image (one image, scan on push, immutable tags). Separate from the ui stack so the image can be pushed before the service exists.
+Parameters:
+  Env:
+    Type: String
+    Default: dev
+Resources:
+  UiRepo:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "sre2-${Env}-ui"
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EncryptionConfiguration: { EncryptionType: KMS, KmsKey: !ImportValue { "Fn::Sub": "sre2-${Env}-DataKeyArn" } }
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"keep last 10 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}
+      Tags: [{ Key: usecase, Value: sre-v2 }, { Key: env, Value: !Ref Env }, { Key: component, Value: ui-registry }, { Key: service, Value: ui }]
+Outputs:
+  UiRepoUri: { Value: !GetAtt UiRepo.RepositoryUri, Export: { Name: !Sub "sre2-${Env}-UiRepoUri" } }

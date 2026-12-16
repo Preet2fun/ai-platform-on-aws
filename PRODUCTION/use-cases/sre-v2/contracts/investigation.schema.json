@@ -382,7 +382,8 @@
             "duplicate",
             "concurrency",
             "guardrail",
-            "internal_error"
+            "internal_error",
+            "cancelled"
           ]
         },
         "created_at": {

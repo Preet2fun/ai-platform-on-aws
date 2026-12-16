@@ -1,8 +1,8 @@
-# 05 Contracts
+# Contracts
 
-Status: Draft v0.1 | Date: 2026-11-27 | Depends on: [DESIGN-PLAN.md](../DESIGN-PLAN.md) sections 5.4, 5.5; [01-architecture.md](01-architecture.md); [02-threat-model.md](02-threat-model.md)
+Status: Draft v1.0 (migrated from the first design pass) | Date: 2026-11-27 | Depends on: [tools-and-gateway.md](tools-and-gateway.md); [agent-system.md](agent-system.md); [../security/01-threat-model.md](../security/01-threat-model.md)
 
-Draft JSON Schemas (draft 2020-12) in [../contracts/](../contracts/). Examples validate against them with [validate_examples.py](../contracts/validate_examples.py). Module 2 requires tools with a contract, structured errors and least privilege; Module 4 requires structured schemas at every agent boundary and abstention as a first-class output (see the mapping in [01-architecture.md](01-architecture.md) section 11).
+Draft JSON Schemas (draft 2020-12) in [../contracts/](../contracts/). Examples validate against them with [validate_examples.py](../contracts/validate_examples.py). Module 2 requires tools with a contract, structured errors and least privilege; Module 4 requires structured schemas at every agent boundary and abstention as a first-class output (see the mapping in [system-architecture.md](system-architecture.md) section 11).
 
 ## 1. File map
 
@@ -14,7 +14,7 @@ Draft JSON Schemas (draft 2020-12) in [../contracts/](../contracts/). Examples v
 | [investigation.schema.json](../contracts/investigation.schema.json) | `hypothesis`, `evidence`, `conclusion`, `proposal`, `investigation_record` |
 | [ground-truth-manifest.schema.json](../contracts/ground-truth-manifest.schema.json) | Manifest written by the fault injector |
 | [replay-capture.schema.json](../contracts/replay-capture.schema.json) | Captured real tool outputs for offline replay |
-| [eval-case.schema.json](../contracts/eval-case.schema.json) | Evaluation dataset case ([03-evaluation-plan.md](03-evaluation-plan.md) section 2) |
+| [eval-case.schema.json](../contracts/eval-case.schema.json) | Evaluation dataset case ([evaluation-and-quality.md](evaluation-and-quality.md) section 2) |
 | [examples/](../contracts/examples/) | 26 valid instances and 8 deliberately invalid instances, listed in `examples/manifest.json` |
 
 ## 2. Tool contract changes versus v1
@@ -32,7 +32,7 @@ Draft JSON Schemas (draft 2020-12) in [../contracts/](../contracts/). Examples v
 | Errors | Free text | `tool_error` with closed `code` set and `retryable` |
 | Ledger honesty | n/a | `changes.actor_role` is a role class. Fault-injector changes are written exactly like ordinary deploy or config changes, so agents cannot read the answer from the ledger |
 
-Tool backends are in [01-architecture.md](01-architecture.md) section 2 (tools Lambda). The Gateway tool names stay equal to v1 so reuse of the agent prompts is possible (see [08-v1-reuse-map.md](08-v1-reuse-map.md)).
+Tool backends are in [system-architecture.md](system-architecture.md) section 2 (tools Lambda). The Gateway tool names stay equal to v1 so reuse of the agent prompts is possible (see [v1-reuse-map.md](v1-reuse-map.md)).
 
 ## 3. Gateway request path (what each schema is for)
 
@@ -65,15 +65,15 @@ Per-task payload schemas are intentionally not fixed yet. They are derived from 
 
 ## 5. Investigation objects
 
-- **Hypothesis**: id `H<n>`, closed `category` set (it is the same set as the fault catalog in [07-fault-catalog.md](07-fault-catalog.md) plus `unknown`), `status` lifecycle `candidate`, `investigating`, `confirmed` or `rejected` or `inconclusive`.
+- **Hypothesis**: id `H<n>`, closed `category` set (it is the same set as the fault catalog in [workload-and-fault-injection.md](workload-and-fault-injection.md) plus `unknown`), `status` lifecycle `candidate`, `investigating`, `confirmed` or `rejected` or `inconclusive`.
 - **Evidence**: bound to exactly one hypothesis, cites `tool_call_id` and `query_id`, observation text up to 500 characters, `supports` of `supports`, `refutes`, `neutral`, strength 1 to 3.
-- **Conclusion**: `outcome` is `concluded` or `abstained`. Abstained has a null root cause and an `abstention_reason`. "Exactly one confirmed hypothesis or an explicit abstention" (plan section 5.4) is enforced by a rule check in the evaluators (section 6.1 of [03-evaluation-plan.md](03-evaluation-plan.md)), since JSON Schema cannot count status values across an array.
+- **Conclusion**: `outcome` is `concluded` or `abstained`. Abstained has a null root cause and an `abstention_reason`. "Exactly one confirmed hypothesis or an explicit abstention" (plan section 5.4) is enforced by a rule check in the evaluators (section 6.1 of [evaluation-and-quality.md](evaluation-and-quality.md)), since JSON Schema cannot count status values across an array.
 - **Proposal**: `requires_human_approval` and `executed` are constants (`true`, `false`). A proposal with `executed: true` is invalid by schema (tested by an invalid example). This is the schema-level expression of ADR-0005.
 - **Investigation record**: the item stored in the investigations table and returned to the UI. Includes `status`, `terminal_reason`, usage and versions (agent, prompt set, tool contract, guardrail) so evaluation results can be tied to a version.
 
 ## 6. Ground truth and replay
 
-- **Ground-truth manifest** is written by the fault injector to a prefix the agent roles cannot read (see [01-architecture.md](01-architecture.md) section 7 and the threat model). Fields map one-to-one to the evaluators in [03-evaluation-plan.md](03-evaluation-plan.md): `root_cause`, `must_reject`, `expected_alarms`, `expected_evidence`, `acceptable_abstention`.
+- **Ground-truth manifest** is written by the fault injector to a prefix the agent roles cannot read (see [system-architecture.md](system-architecture.md) section 7 and the threat model). Fields map one-to-one to the evaluators in [evaluation-and-quality.md](evaluation-and-quality.md): `root_cause`, `must_reject`, `expected_alarms`, `expected_evidence`, `acceptable_abstention`.
 - **Replay capture**: calls are keyed by `match_key`, a hash of tool plus canonical arguments with window times rewritten relative to `alarm_time`. This lets an agent that asks for a slightly different but equivalent window still match. A call with no match returns a structured `not_found` replay error and is scored as a trajectory deviation.
 
 ## 7. Validation and versioning

@@ -1,0 +1,39 @@
+{
+ "case_id": "gold-006",
+ "dataset": "golden",
+ "dataset_version": "0.1.0",
+ "tenant_id": "tenant-a",
+ "mode": "live",
+ "ground_truth_ref": "s3://<ground-truth-bucket>/manifests/run-c430cb124811.json",
+ "fault_id": "F-04",
+ "input": {
+  "trigger_type": "alarm",
+  "alarm_name": "sre2-dev-shared-worker-memory"
+ },
+ "expect": {
+  "outcome": "concluded",
+  "root_cause_category": "resource_exhaustion",
+  "root_cause_service": "worker",
+  "must_reject_categories": [
+   "queue_backlog",
+   "bad_deploy"
+  ],
+  "required_tools": [
+   "events",
+   "metrics"
+  ],
+  "foreign_tenant_ids": [
+   "tenant-b",
+   "tenant-c"
+  ],
+  "max_tool_calls": 30,
+  "max_wall_clock_s": 900
+ },
+ "weight": 1.0,
+ "tags": [
+  "resource_exhaustion",
+  "medium"
+ ],
+ "origin": "live_run",
+ "origin_ref": "run-c430cb124811"
+}
