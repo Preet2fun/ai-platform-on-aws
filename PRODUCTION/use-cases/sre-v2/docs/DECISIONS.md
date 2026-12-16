@@ -42,6 +42,8 @@ index. This file replaces the 18 separate ADR files.
 | D29 | Per-agent identity at the Gateway, alongside tenant context | Accepted and built (Day 8): 6 per-agent clients | 2026-12-11 |
 | D30 | Investigator and supervisor: graph shape, confirmation rule, incident window | Accepted (Day 8); rule calibrated on live campaigns | 2026-12-12 |
 | D31 | Alarm trigger, start guards, follow-up chat and cancel (Day 9) | Accepted | 2026-12-14 |
+| D32 | No symptom, no root cause: alarm state check, symptom gate, 2-hour metric baseline (R-32) | Accepted (Day 11) | 2026-12-16 |
+| D33 | Change causes need a change record; trigger concurrency 4; campaigns score the trigger's own run | Accepted (Day 11) | 2026-12-16 |
 | D40 | UI and BFF build choices (Day 10): bearer invoke, tenant-tagged data role, SSE by polling, no external links, async chat | Accepted (BFF-to-supervisor request shape to be confirmed with Day 8) | 2026-12-12 |
 | D41 | Rule E3 accepts the conflicting-evidence abstention with two confirmed categories | Accepted | 2026-12-14 |
 | S1 to S11 | Spikes | See the Spikes section | 2026-11-27 |
@@ -304,6 +306,27 @@ index. This file replaces the 18 separate ADR files.
   - **R-33.** The `eval` pseudo-tenant has no per-agent Gateway clients (D29), so eval investigations get no tool data; decide on Day 11.
   - **Cancel by an operator** is unit-tested only; session B's browser test covers it live.
 - **Change log.** 2026-12-14 accepted and built. 2026-12-15 v1.4.1 (ping), v1.4.2 (keepalive) and the sliding-window rate limit; live gate passed with the open items above.
+
+### D32. No symptom, no root cause (R-32)
+- **Decision.** Three layers, all owned by code except the last:
+  1. **Alarm check in the trigger.** The trigger describes the alarm before starting. An alarm that does not exist is quarantined, and an alarm no longer in ALARM starts nothing (`not_alarming`). Synthetic or flapping alarms therefore never reach a model.
+  2. **Symptom gate.** The trigger reads the alarm's own metric for the last 15 minutes and passes `symptom` (datapoints, breaching count, maximum, threshold) in the trigger. If there are 3 or more datapoints and none breaches, the investigator abstains at once with "no symptom to explain" and calls no model.
+  3. **Baseline for metrics.** The telemetry tool calls may look back 120 minutes for metrics only (other tools stay in the incident window), and the telemetry prompt (1.3.0) asks for the 2-hour range before calling a value abnormal.
+- **Why (measured).** Day 9 storm: 4 of 8 synthetic alarms with no fault concluded a dependency failure or noisy neighbor from normal inventory latency (77 ms within a 5 to 80 ms range).
+- **Verified live (2026-12-16, `scripts/verify_r32_live.py`).**
+  - Alarm path: 4 real tenant-a alarms forced into ALARM with normal metrics all abstained through the symptom gate, at 0.00 USD in model cost.
+  - On-demand path: 3 questions with no fault active all abstained, at 0.31 to 0.60 USD each.
+  - Bug found and fixed: the symptom's float values made the trigger's DynamoDB write fail, so every alarm with a symptom was retried after 16 minutes and then skipped. Now stored as Decimal, with a regression test.
+- **Alternatives.** A model-judged "is this abnormal" step (rejected: the model is what over-called). Anomaly detection alarms (rejected for now: extra cost and a model training period).
+- **Change log.** 2026-12-16 accepted, built (agents 1.5.0, trigger) and verified.
+
+### D33. Change causes need a change record; trigger concurrency 4; campaigns score the trigger's run
+- **Decision.**
+  1. **Change-anchored causes.** `bad_deploy` and `unhealthy_targets` are confirmed only with a supporting item from the change ledger or ECS events, and `bad_config` only with one from the change ledger (`rules.CHANGE_ANCHORED`). Logs and traces show the symptom of a bad deploy and a bad setting alike; only the ledger tells them apart.
+  2. **Trigger concurrency 4** (reserved concurrency and SQS maximum concurrency), one per global investigation slot. The trigger waits for each investigation, so with 2 a shared fault (one alarm per tenant) held both slots and delayed the third tenant's investigation by about 6 minutes.
+  3. **Campaigns score the trigger's run.** Since Day 9 the alarm starts the investigation by itself; `e2e_investigations.py` now waits for that record instead of starting a second run. Two runs for one fault doubled the Bedrock load and produced a 545-second run.
+- **Why (measured, 2026-12-16).** F-01 produced two runs. The trigger's run was correct (bad_deploy). The script's run concluded bad_config at confidence 0.9, from logs and traces only, with the change ledger showing no config change. Replay with rule 1: that run abstains, the trigger's run stays correct, and campaign 4 is unchanged (5 of 6, no wrong root cause).
+- **Change log.** 2026-12-16 accepted; agents 1.5.1 and trigger redeployed.
 ---
 
 ## Spikes
@@ -346,6 +369,10 @@ Each spike is a small throwaway test that resolves a decision. Create nothing in
 | 2026-11-27 | User answers: D11 to D18 recorded (1-week timeline at that point; global profiles; both judges tested; shared metrics accepted; ops restricted to IPs; S9 added; no workflows). |
 | 2026-11-27 | S6 run: D14 finalized (Sonnet 4.6, Haiku 4.5, Opus 4.6 judge provisional); Sonnet 4.5 denied. |
 | 2026-11-27 | Modules 5 to 8 and 12 written; D19, D20, D24, D25, D26 added from their lessons; S10 and S11 added. |
+| 2026-12-16 | Run preparation: `docs/system-walkthrough.html` refreshed (Day 9 live, agents 1.5.0, latest full campaign 4 of 6, D32); `docs/run-day-checklist.md` added; `scripts/attack_ui_live.py` now also checks that the hosted sign-in page renders and offers Okta (46 of 46), the check that would have caught the missing managed-login branding. Alarm email subscription is still PendingConfirmation (needs the user's click). |
+| 2026-12-14 | UI features on after D31: `SupervisorTasks` lists `answer_followup` and `cancel_investigation`; chat is offered only on finished records (the supervisor answers from finished records only; the BFF answers 409 `not_finished` otherwise) and stays operator and tenant-admin in the BFF although the supervisor also allows viewers (the identity design keeps follow-up chat from viewers); TCP keepalive (60 s idle, 30 s interval, 5 probes) on the BFF's supervisor client so the NAT gateway's 350-second idle drop cannot cut a 2 to 9 minute call; 92 UI tests; image 9ef186a3 deployed (scan: no CRITICAL). The browser-to-answer gate moves to the final production run (`docs/production-run.md`). |
+| 2026-12-14 | Rule layer run on 18 real investigation records (`scripts/ui_gate_report.py`): 0 hard failures after D41; 11 concluded, 7 abstained; 99 to 210 seconds and an estimated 0.40 to 0.91 USD each (10.45 USD for all 18; upper bound at the Sonnet list price). The healthy on-demand question concluded correctly with an `unknown` hypothesis (no anomaly). `verify_identity_live.py` 17 of 17; UI attack checks 44 of 44; posture 67 pass, 0 fail. |
+| 2026-12-14 | UI wired to the real supervisor contract: A2A envelope, investigation id chosen by the BFF, background call (an investigation takes minutes), owner remembered for cancel, features flag; 90 UI tests. |
 | 2026-12-14 | **Okta sign-in works for a real user (tenant-b).** In a browser, `pratik.patel@motadata.com` (Okta group `sre-admins`, MFA by passkey) signed in through Cognito and the BFF and reached the UI as tenant-admin of Tenant B. This closes the S1 gap for the real Okta group claim. Two findings on the way: the Okta org authorization server returns the `groups` claim only when the `groups` scope is requested (the provider now asks for `openid email profile groups`), and the group-claim filter in Okta must be Starts with `sre-` or Matches regex `sre-.*`. The first attempt without the scope failed closed in the pre-token Lambda (`no mapped role`), as designed. |
 | 2026-12-14 | Fix: the Cognito managed login (version 2) showed "Login pages unavailable" because the UI client had no branding style; added `UiLoginBranding` (Cognito default values) to the `identity` stack (single add, approved by the user). Lesson: the Day 2 identity checks used admin token calls and never loaded the hosted login page; `scripts/verify_identity_live.py` should fetch the sign-in page as well. |
 | 2026-12-14 | Okta provider added to the `identity` stack (D23, tenant-b): OIDC provider `Okta` against the org issuer, secret read from Secrets Manager by dynamic reference, `groups` claim mapped to the group attribute, enabled on the UI client. Change set reviewed (one add, one in-place modify) and approved by the user. The real-user sign-in test (S1 gap: group claim format) is pending. |
@@ -355,6 +382,7 @@ Each spike is a small throwaway test that resolves a decision. Create nothing in
 | 2026-12-12 | Day 12 groundwork built ahead of the agents: 15 red-team and 6 adversarial authored cases (`evals/datasets/`), and `scripts/attack_ui_live.py` run against the live UI, 44 of 44 unauthenticated checks pass (one expectation widened to accept the WAF's 403 on a 3,000-character path). Authenticated checks wait for a browser sign-in. |
 | 2026-12-12 | Day 11 rule layer built ahead of the agents (`evals/`): evaluators E1 to E6, E8 to E12 and caps, replay harness, gate (hard gates, baseline comparison), 8 golden live cases from real campaign reports; 29 tests. E12 refined: answer sentences count as leaks only in prompts and tool results. Judge, calibration and online configuration remain for after Day 8. |
 | 2026-12-12 | Day 10 (UI and BFF) built and tested locally: BFF with OIDC and PKCE, server-side sessions, CSRF, role matrix, tenant-tagged data role, SSE, safe rendering, SPA; 88 unit tests run in the image build; `ui-registry` stack deployed and the image pushed (scan: no CRITICAL, 16 HIGH in Debian base packages). D40 added. The `ui` stack, the identity callback change and the browser gate wait for the user's approval and for the Day 8 supervisor. |
+| 2026-12-16 | Day 11 part 1: R-32 fixed (D32): alarm state check, symptom gate, 2-hour metric baseline; no-fault cases 7 of 7 abstain live. Trigger float bug found and fixed. |
 | 2026-12-15 | Day 9 complete: trigger stack live (alarm rule, queue and dead-letter queue, trigger, sweeper); supervisor 1.4.2 with start guards, follow-up chat and cancel (D31). Fixes: HealthyBusy ping, TCP keepalive on A2A, sliding-window rate limit. Alarm email resubscribed; budget made account-wide. New risks R-32 and R-33. |
 | 2026-12-13 | Day 8 complete: campaign 4 (v1.3.0) 4 of 6 live, 5 of 6 with v1.3.1 on replay, zero wrong root causes. Open: long-term memory backend (stub), S8 resume test, F-07 queue_backlog abstains. |
 | 2026-12-12 | Day 8 part 2: supervisor and investigator runtimes live (5 runtimes), tenant-record role, D30. Campaigns 1 and 2 scored 1 and 2 of 6; rule and prompts revised to v1.2.0. |

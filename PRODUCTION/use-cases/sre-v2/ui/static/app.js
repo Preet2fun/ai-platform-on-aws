@@ -67,7 +67,7 @@ async function api(method, path, body, extra) {
 const MESSAGES = { investigation_service_unavailable: "The investigation service is not available yet. Nothing was started.", forbidden: "Your role does not allow this.",
   rate_limited: "Too many requests. Wait a moment and try again.", csrf_failed: "The page is out of date. Reload and try again.", not_found: "Not found.",
   invalid_service_hint: "That service is not available for your tenant.", request_in_progress: "That request is already being processed.",
-  not_running: "The investigation is no longer running.", not_supported_yet: "This feature is not available yet.", record_stored_externally: "This record is too large to show yet." };
+  not_running: "The investigation is no longer running.", not_supported_yet: "This feature is not available yet.", not_finished: "Follow-up questions open when the investigation has finished.", record_stored_externally: "This record is too large to show yet." };
 function errText(e) { return (MESSAGES[e.message] || "Something went wrong.") + (e.requestId ? " (request " + e.requestId + ")" : ""); }
 
 /* ---------------------------------------------------------------- shell */
@@ -201,7 +201,7 @@ async function viewDetail(id) {
     ev.target.disabled = true; try { await api("POST", "/api/investigations/" + id + "/cancel", {}); announce("Cancel requested"); } catch (e) { if (e.message !== "signed out") alert(errText(e)); }
   } } }, "Cancel investigation"));
   m.append(actions);
-  if (state.session.features && state.session.features.chat && (state.session.capabilities.includes("chat.send") || state.session.capabilities.includes("chat.read"))) viewChat(m, id, known);
+  if (state.session.features && state.session.features.chat && ["concluded", "abstained", "timed_out", "rejected"].includes(r.status) && (state.session.capabilities.includes("chat.send") || state.session.capabilities.includes("chat.read"))) viewChat(m, id, known);
   startStream();
 }
 

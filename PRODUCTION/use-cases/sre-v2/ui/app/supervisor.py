@@ -36,10 +36,21 @@ def new_investigation_id() -> str:
     return "inv-" + uuid.uuid4().hex[:16]
 
 
+def keepalive_options() -> list:
+    """TCP keepalive so a connection that carries no bytes for minutes (an investigation runs 2 to 9 minutes before the reply) is not dropped:
+    the NAT gateway forgets connections idle for 350 seconds (D31). First probe after 60 seconds, then every 30."""
+    import socket
+    opts = [(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)]
+    for name, value in (("TCP_KEEPIDLE", 60), ("TCP_KEEPALIVE", 60), ("TCP_KEEPINTVL", 30), ("TCP_KEEPCNT", 5)):
+        if hasattr(socket, name):                       # Linux has TCP_KEEPIDLE, macOS has TCP_KEEPALIVE
+            opts.append((socket.IPPROTO_TCP, getattr(socket, name), value))
+    return opts
+
+
 class SupervisorClient:
     def __init__(self, settings: Settings, http: httpx.Client | None = None):
         self.s = settings
-        self.http = http or httpx.Client()
+        self.http = http or httpx.Client(transport=httpx.HTTPTransport(socket_options=keepalive_options(), retries=0))
 
     @property
     def url(self) -> str:

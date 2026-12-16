@@ -64,9 +64,15 @@ class RuleTests(unittest.TestCase):
         hyps = [{"hypothesis_id": "H1", "statement": "nothing abnormal", "category": "unknown"}]
         self.assertEqual(rules.decide(hyps, [ev("H1", "metrics"), ev("H1", "changes")])[1:], (None, "insufficient_evidence"))
 
+    def test_change_causes_need_a_change_record(self):
+        e = [ev("H1", "logs"), ev("H1", "traces"), ev("H1", "metrics")]
+        self.assertEqual(rules.assess("H1", e, "bad_config")[0], "inconclusive")
+        self.assertEqual(rules.assess("H1", e + [ev("H1", "changes", strength=2)], "bad_config")[0], "confirmed")
+        self.assertEqual(rules.assess("H1", e, "dependency_failure")[0], "confirmed")
+
     def test_conflicting_categories(self):
         hyps = [{"hypothesis_id": "H1", "statement": "a", "category": "bad_deploy"}, {"hypothesis_id": "H2", "statement": "b", "category": "bad_config"}]
-        e = [ev("H1", "metrics"), ev("H1", "changes"), ev("H2", "logs"), ev("H2", "events")]
+        e = [ev("H1", "metrics"), ev("H1", "changes"), ev("H2", "logs"), ev("H2", "changes", q="q2")]
         self.assertEqual(rules.decide(hyps, e)[1:], (None, "conflicting_evidence"))
 
 

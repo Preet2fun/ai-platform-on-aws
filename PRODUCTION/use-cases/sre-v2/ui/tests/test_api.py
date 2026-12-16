@@ -318,6 +318,25 @@ class ChatTests(ApiBase):
         self.assertEqual(out["links_removed"], 1)
 
 
+class KeepaliveAndChatRules(ApiBase):
+    def test_http_client_enables_tcp_keepalive(self):
+        import socket
+        from app.supervisor import keepalive_options
+        opts = keepalive_options()
+        self.assertIn((socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1), opts)
+        self.assertGreaterEqual(len(opts), 3)                               # idle, interval and count are set where the platform has them
+        c = SupervisorClient(Settings(supervisor_url="https://x.test/i"))
+        self.assertIsNotNone(c.http)
+
+    def test_chat_needs_a_finished_record(self):
+        rec = {**RECORD, "investigation_id": "inv-running1", "status": "running"}
+        self.h.store.items["tenant-a"]["inv-running1"] = item_from(rec, status="running")
+        c, csrf = self.h.login()
+        self.assertEqual(post(c, "/api/investigations/inv-running1/chat", csrf, {"message": "hi"}).status_code, 409)
+        self.assertEqual(self.h.supervisor.sent, [])
+        self.assertEqual(post(c, f"/api/investigations/{RECORD['investigation_id']}/chat", csrf, {"message": "hi"}).status_code, 202)
+
+
 class SupervisorClientTests(unittest.TestCase):
     """The HTTP port against a mock runtime."""
     def client(self, handler, **kw):

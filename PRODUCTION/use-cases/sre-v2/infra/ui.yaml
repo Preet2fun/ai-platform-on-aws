@@ -17,8 +17,8 @@ Parameters:
     Description: ARN of the supervisor AgentCore runtime (output SupervisorRuntimeArn of the agents stack). Empty means the investigation API is off and the BFF answers 503. Passed as a parameter, not imported, so the agents stack can still change its outputs.
   SupervisorTasks:
     Type: String
-    Default: start_investigation
-    Description: Comma separated tasks the deployed supervisor accepts. Add answer_followup and cancel_investigation when Day 8 ships them; the UI shows chat and cancel only then.
+    Default: start_investigation,answer_followup,cancel_investigation
+    Description: Comma separated tasks the deployed supervisor accepts (D31 shipped all three). The UI shows chat and cancel only for tasks listed here.
   ServiceDesiredCount:
     Type: Number
     Default: 1

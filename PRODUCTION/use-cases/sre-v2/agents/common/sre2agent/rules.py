@@ -20,6 +20,11 @@ REFUTING_TOOLS = {
 }
 
 
+# Causes that are a change must be backed by a record of that change (D33): a supporting item from the change ledger or
+# ECS events. Logs and traces can show the symptom of a bad deploy and a bad setting alike; only the ledger tells them apart.
+CHANGE_ANCHORED = {"bad_deploy": ("changes", "events"), "bad_config": ("changes",), "unhealthy_targets": ("changes", "events")}
+
+
 def counted(evidence, category):
     """Evidence that counts for a hypothesis of this category."""
     refuters = REFUTING_TOOLS.get(category, ALL_TOOLS)
@@ -41,7 +46,9 @@ def assess(hypothesis_id, evidence, category=None):
     score = sum(e["strength"] for e in sup) - sum(e["strength"] for e in mine if e["supports"] == "refutes")
     if not mine:
         return "investigating", 0
-    if len({e["tool"] for e in sup}) >= 2 and strong_sup and len(strong_sup) >= 2 * len(strong_ref) and score > 0:
+    anchors = CHANGE_ANCHORED.get(category)
+    anchored = not anchors or any(e["tool"] in anchors for e in sup)
+    if len({e["tool"] for e in sup}) >= 2 and strong_sup and len(strong_sup) >= 2 * len(strong_ref) and score > 0 and anchored:
         return "confirmed", score
     if strong_ref and not strong_sup:
         return "rejected", score

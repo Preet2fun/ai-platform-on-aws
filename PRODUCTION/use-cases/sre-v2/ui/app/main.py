@@ -409,12 +409,15 @@ def create_app(d: Deps) -> FastAPI:
 
     @app.post("/api/investigations/{investigation_id}/chat", status_code=202)
     def chat_send(investigation_id: str, body: ChatBody, request: Request, sess: Session = Depends(require("chat.send", True))):
-        if d.store.get_investigation(sess.tenant, investigation_id) is None:
+        record = d.store.get_investigation(sess.tenant, investigation_id)
+        if record is None:
             return not_found(request)
         if not d.supervisor.configured:
             return err(503, "investigation_service_unavailable", request)
         if not d.supervisor.supports("answer_followup"):
             return err(501, "not_supported_yet", request)
+        if record.get("status") not in ("concluded", "abstained", "timed_out", "rejected"):
+            return err(409, "not_finished", request)         # the supervisor answers from finished records only (D31)
         message = body.message.strip()
         if not message:
             return err(422, "invalid_request", request)

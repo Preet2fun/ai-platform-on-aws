@@ -143,6 +143,7 @@ for fid in [f.strip() for f in a.faults.split(",") if f.strip()]:
             break
         log(f"{fid}: waiting for alarms to clear {busy[:3]}")
         time.sleep(30)
+    injected_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     out = faults_call({"action": "inject", "fault_id": fid, "tenant": a.tenant if scope == "tenant" else None})
     if not out.get("ok"):
         results.append({"case": fid, "error": out, "correct": False})
@@ -162,10 +163,24 @@ for fid in [f.strip() for f in a.faults.split(",") if f.strip()]:
         continue
     service = next((s for s in ("storefront", "inventory", "worker") if f"-{s}-" in alarm), None)
     log(f"{fid}: {alarm} in ALARM; investigating")
-    # the alarm fires after its evaluation periods, so the symptom started a few minutes before the state change
-    started = cw.describe_alarms(AlarmNames=[alarm])["MetricAlarms"][0]["StateUpdatedTimestamp"].astimezone(timezone.utc) - timedelta(minutes=3)
-    inv, reply, secs, rec = investigate({"type": "alarm", "alarm_name": alarm, "service": service, "lookback_minutes": 60,
-                                         "incident_start": started.strftime("%Y-%m-%dT%H:%M:%SZ")})
+    # The trigger starts the investigation from the alarm on its own (Day 9); score that record instead of starting another.
+    inv, rec, t_wait = None, {}, time.time()
+    while time.time() - t_wait < 1500:
+        mine = [r for r in inv_table.query(KeyConditionExpression="tenant_id = :t", ExpressionAttributeValues={":t": a.tenant})["Items"]
+                if r.get("created_by_agent") == "trigger" and (r.get("trigger") or {}).get("alarm_name") in expected and r.get("created_at", "") >= injected_at]
+        if mine:
+            mine.sort(key=lambda r: r["created_at"])
+            inv = mine[0]["investigation_id"]
+            rec = inv_table.get_item(Key={"tenant_id": a.tenant, "investigation_id": inv}, ConsistentRead=True).get("Item") or {}
+            if rec.get("status") not in ("queued", "running"):
+                break
+        time.sleep(20)
+    rec = json.loads(json.dumps(rec, default=str))
+    reply, secs = {"source": "trigger"}, round(time.time() - t_wait)
+    if not inv:
+        results.append({"case": fid, "error": "the trigger started no investigation", "correct": False})
+        faults_call({"action": "recover", "run_id": run_id, "reason": "e2e"})
+        continue
     row = summarize(fid, category, inv, reply, secs, rec)
     row["alarm"] = alarm
     results.append(row)

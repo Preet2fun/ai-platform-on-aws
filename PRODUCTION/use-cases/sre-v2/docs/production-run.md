@@ -1,5 +1,7 @@
 # Production run: the final end-to-end walkthrough
 Status: Draft v1.0 (plan, not yet run) | Date: 2026-12-14 | Depends on: [runbooks-as-built.md](runbooks-as-built.md); [DECISIONS.md](DECISIONS.md); [system-walkthrough.html](system-walkthrough.html); [../PLAN.md](../PLAN.md)
+One-page version to keep next to the browser: [run-day-checklist.md](run-day-checklist.md).
+
 Purpose: one supervised run, about 90 minutes, where the user watches a real incident travel through the whole system, signs in as people from different tenants, and sees every control act. It also closes the Day 10 gate (browser to answer), the Day 12 live checks and the Day 14 release checks.
 ## Who does what
 | Role | Does |

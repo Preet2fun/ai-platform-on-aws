@@ -69,6 +69,23 @@ def unauthenticated(c: Client):
     check("redirect_uri is the exact UI callback", q.get("redirect_uri") == f"https://{c.host}/auth/callback", q.get("redirect_uri"))
     flags = (ck[0].lower() if ck else "")
     check("login cookie is __Host-, HttpOnly, Secure, SameSite=Lax", ck and flags.startswith("__host-") and all(f in flags for f in ("httponly", "secure", "samesite=lax", "path=/")) and "domain=" not in flags, flags[:120])
+    # the hosted sign-in page must actually render (a client without a managed-login branding style answers "Login pages unavailable")
+    try:
+        u = urllib.parse.urlparse(loc)
+        hop = loc
+        for _ in range(3):
+            u = urllib.parse.urlparse(hop)
+            cc = Client(u.netloc)
+            s3, h3, b3, _ = cc.req("GET", u.path + ("?" + u.query if u.query else ""), headers={"User-Agent": "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/120 Safari/537.36"}, cookie=False)
+            if s3 in (301, 302, 303, 307) and h3.get("location"):
+                hop = urllib.parse.urljoin(hop, h3["location"])
+                continue
+            break
+        visible = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"(?s)<script.*?</script>|<style.*?</style>", "", b3)))   # the error text also sits inside the page's script bundle
+        check("hosted sign-in page renders (not 'Login pages unavailable')", s3 == 200 and "Login pages unavailable" not in visible and "Sign in" in visible, f"HTTP {s3}, visible text: {visible[:80]}")
+        check("hosted sign-in page offers the Okta provider", "Okta" in visible, visible[:80])
+    except Exception as exc:
+        check("hosted sign-in page renders (not 'Login pages unavailable')", False, type(exc).__name__)
     s2, h2, _, _ = c.req("GET", "/auth/login", read=False)
     q2 = urllib.parse.parse_qs(urllib.parse.urlparse(h2.get("location", "")).query)
     check("state, nonce and challenge differ on every login", q2.get("state", [""])[0] != q.get("state") and q2.get("nonce", [""])[0] != q.get("nonce") and q2.get("code_challenge", [""])[0] != q.get("code_challenge"))

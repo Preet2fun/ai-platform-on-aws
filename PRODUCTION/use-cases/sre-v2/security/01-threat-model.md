@@ -220,7 +220,7 @@ Rating: likelihood (L) and impact (I) each Low, Medium, High; residual after the
 |---|---|---|---|---|
 | R-01 | Log and metric content isolation depends on code, not IAM | Med | Mitigated by tests; H1 option | Revisit after S10 |
 | R-06 | Gateway cannot tell which agent called unless S9 passes | Low | Closed 2026-12-11 (D29: per-agent clients; Cedar checks agent and tenant) | Verified by the cross-agent denial checks in `verify_tools_live.py` |
-| R-32 | Normal metric variation concluded as a root cause when no fault exists (4 of 8 synthetic storm runs) | High | Open (Day 11) | Abstention rate on no-fault cases measured by the evaluation gate; target in agent-system.md section 7 |
+| R-32 | Normal metric variation concluded as a root cause when no fault exists (4 of 8 synthetic storm runs) | High | Mitigated 2026-12-16 (D32): 7 of 7 no-fault cases abstained live | Keep the no-fault cases in the evaluation gate |
 | R-33 | The eval pseudo-tenant has no per-agent Gateway clients, so eval investigations see no tool data | Medium | Open (Day 11) | Give eval its own agent clients or run evaluations as a real tenant |
 | R-14 | Shared service metrics visible to all tenants | Low | Accepted (D15) | none |
 | R-20 | Indirect prompt injection cannot be fully prevented | Med | Layered controls and detection | Game day |

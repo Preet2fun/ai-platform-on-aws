@@ -19,11 +19,23 @@ class CondFailed(Exception):
     response = {"Error": {"Code": "ConditionalCheckFailedException"}}
 
 
+def _has_float(o):
+    if isinstance(o, float):
+        return True
+    if isinstance(o, dict):
+        return any(_has_float(v) for v in o.values())
+    if isinstance(o, list):
+        return any(_has_float(v) for v in o)
+    return False
+
+
 class Table:
     def __init__(self):
         self.items, self.updates = {}, []
 
     def put_item(self, Item, ConditionExpression=None):
+        if "float" in repr(type(Item)) or "float" in json.dumps(Item, default=lambda o: type(o).__name__) or _has_float(Item):
+            raise TypeError("Float types are not supported. Use Decimal types instead.")   # same as boto3
         k = (Item.get("tenant_id"), Item.get("investigation_id"))
         if k in self.items:
             raise CondFailed()

@@ -19,7 +19,7 @@ python3.12 -m venv /tmp/sre2-ui-venv && /tmp/sre2-ui-venv/bin/pip install -r ui/
 cd ui && PYTHONPATH=. /tmp/sre2-ui-venv/bin/python -m unittest discover -s tests -t .
 ```
 ## Live attack checks
-`scripts/attack_ui_live.py` runs 44 unauthenticated checks against the deployed UI (login flow, forged callbacks, fixation, headers, CORS, traversal, body limits). With `--session-cookie`, `--csrf` and `--role` from a browser sign-in it adds the CSRF, role, tenant-tamper and (with `--destroy`) logout-replay checks. It never starts an investigation.
+`scripts/attack_ui_live.py` runs 46 unauthenticated checks against the deployed UI (login flow, forged callbacks, fixation, headers, CORS, traversal, body limits). With `--session-cookie`, `--csrf` and `--role` from a browser sign-in it adds the CSRF, role, tenant-tamper and (with `--destroy`) logout-replay checks. It never starts an investigation.
 
 ## Release
 `scripts/release-ui.sh` deploys the `ui-registry` stack, builds and scans the image, then deploys the `ui` stack. Pass `--param SupervisorRuntimeArn=<ARN from the agents stack>` to turn the investigation API on; `--param SupervisorTasks=start_investigation,answer_followup,cancel_investigation` when Day 8 ships chat and cancel. Until the ARN is set, start answers 503 and list and read work on real (empty) data.

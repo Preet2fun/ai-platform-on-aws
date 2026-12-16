@@ -152,6 +152,8 @@ def write_queued(tenant, inv, trigger):
             "schema_version": "1.0", "created_by_agent": "trigger", "classification": "tenant-confidential", "retention_class": "evidence",
             "ttl_epoch": int(time.time()) + 90 * 86400, "record_version": 1, "dispatch_attempts": 1}
     try:
+        from decimal import Decimal
+        item = json.loads(json.dumps(item), parse_float=Decimal)       # DynamoDB refuses Python floats (symptom values)
         table("INVESTIGATIONS_TABLE").put_item(Item=item, ConditionExpression="attribute_not_exists(investigation_id)")
         return True
     except Exception as e:

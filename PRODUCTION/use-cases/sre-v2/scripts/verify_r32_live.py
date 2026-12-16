@@ -54,10 +54,13 @@ while time.time() - t0 < 900:
         break
     time.sleep(20)
 rs = [r for r in records(since) if (r.get("trigger") or {}).get("alarm_name") in alarms]
-rec("every forced alarm started an investigation", len(rs) == len(alarms), f"{len(rs)} of {len(alarms)}")
-gated = [r for r in rs if "symptom_absent" in (r.get("notes") or [])]
-rec("every one abstained through the symptom gate", rs and len(gated) == len(rs) and all(r.get("status") == "abstained" for r in rs),
-    str(sorted((r.get("status"), bool((r.get("trigger") or {}).get("symptom"))) for r in rs)))
+time.sleep(20)
+skipped = {json.loads(e["message"])["alarm"] for e in S.client("logs").filter_log_events(
+    logGroupName=f"/aws/lambda/sre2-{a.env}-trigger", startTime=int(t0 * 1000) - 60000, filterPattern='"not_alarming"')["events"]
+    if e["message"].startswith("{")} & set(alarms)
+gated = {(r.get("trigger") or {}).get("alarm_name") for r in rs if r.get("status") == "abstained" and "symptom_absent" in (r.get("notes") or [])}
+rec("every forced alarm refused (already OK) or abstained through the symptom gate", skipped | gated == set(alarms),
+    f"{len(skipped)} refused as not_alarming, {len(gated)} gated, {len(rs)} records")
 rec("no confident root cause", not any(r.get("status") == "concluded" for r in rs))
 rec("near-zero model cost", sum(usd(r) for r in rs) < 0.05, f"{sum(usd(r) for r in rs):.3f} USD")
 

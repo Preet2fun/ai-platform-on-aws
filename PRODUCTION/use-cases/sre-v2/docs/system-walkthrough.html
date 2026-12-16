@@ -12,15 +12,15 @@ code{background:#0b0f18;border:1px solid var(--line);border-radius:4px;padding:1
 ol li,ul li{margin:4px 0}.stop{border-left:4px solid var(--acc)}
 </style></head><body><main>
 <h1>SRE v2: where we are, and how to walk through it</h1>
-<p class="mut">Status as of 2026-12-14. Account profile <code>agentcore</code>, region us-east-1, environment <code>dev</code>. Every status below comes from something that ran: a deployed stack, a test, a script result or a log line.</p>
+<p class="mut">Status as of 2026-12-16. Account profile <code>agentcore</code>, region us-east-1, environment <code>dev</code>. Every status below comes from something that ran: a deployed stack, a test, a script result or a log line.</p>
 
 <div class="card"><b>What the system is, in three sentences.</b> A small shop (storefront, inventory, order worker) runs on AWS for three tenants and produces real logs, metrics and traces. When an alarm fires or an operator asks a question, five AI agents on Amazon Bedrock AgentCore read that telemetry through a locked-down Gateway, decide a root cause with cited evidence (or say "I cannot tell"), and propose a fix that nobody executes automatically. Three tenants sign in with three identity types (Cognito users, Okta, Microsoft Entra) and cannot see each other's data.</div>
 
 <div class="grid">
-<div class="card"><div class="big ok">9 of 14</div>days built and checked live (1 to 7, the UI, and groundwork for 11 to 14)</div>
-<div class="card"><div class="big wip">2 of 6</div>root causes correct in the latest live campaign (Day 8 still being tuned)</div>
+<div class="card"><div class="big ok">10 of 14</div>days live and verified (1 to 7, 9 and 10); Day 8 is live but still being tuned; 11 to 14 have their groundwork built</div>
+<div class="card"><div class="big wip">4 of 6</div>cases correct in the latest full live campaign (2026-12-14, up from 2 of 6); a newer "no symptom, no root cause" gate has not been through a full campaign yet</div>
 <div class="card"><div class="big loc">≈ 38 USD</div>spent so far of 1,500 (floor estimate); run rate 5.7 USD per day</div>
-<div class="card"><div class="big">2 of 3</div>tenant logins working: native (tenant-a) and Okta (tenant-b). Entra (tenant-c) waits for details</div>
+<div class="card"><div class="big">2 of 3</div>tenant logins working: native (tenant-a) and Okta (tenant-b). Entra (tenant-c) waits for details. Alarms now start investigations by themselves</div>
 </div>
 <p><span class="b ok">Live</span> built and verified against the real AWS account &nbsp; <span class="b loc">Built</span> built and unit-tested, not yet exercised end to end &nbsp; <span class="b wip">In progress</span> &nbsp; <span class="b no">Not built</span></p>
 
@@ -35,26 +35,26 @@ ol li,ul li{margin:4px 0}.stop{border-left:4px solid var(--acc)}
 <rect x="390" y="20" width="70" height="46" rx="6" fill="#1d6b4a"/><text x="425" y="40">Day 6</text><text x="425" y="57" font-size="10">hardening</text>
 <rect x="466" y="20" width="70" height="46" rx="6" fill="#1d6b4a"/><text x="501" y="40">Day 7</text><text x="501" y="57" font-size="10">specialists</text>
 <rect x="542" y="20" width="70" height="46" rx="6" fill="#8a6a1c"/><text x="577" y="40">Day 8</text><text x="577" y="57" font-size="10">investigator</text>
-<rect x="618" y="20" width="70" height="46" rx="6" fill="#444c5e"/><text x="653" y="40">Day 9</text><text x="653" y="57" font-size="10">trigger</text>
+<rect x="618" y="20" width="70" height="46" rx="6" fill="#1d6b4a"/><text x="653" y="40">Day 9</text><text x="653" y="57" font-size="10">trigger</text>
 <rect x="694" y="20" width="70" height="46" rx="6" fill="#1d6b4a"/><text x="729" y="40">Day 10</text><text x="729" y="57" font-size="10">UI, Okta</text>
 <rect x="770" y="20" width="70" height="46" rx="6" fill="#1f6677"/><text x="805" y="40">Day 11</text><text x="805" y="57" font-size="10">evaluation</text>
 <rect x="846" y="20" width="70" height="46" rx="6" fill="#1f6677"/><text x="881" y="40">Day 12</text><text x="881" y="57" font-size="10">security gate</text>
 <rect x="922" y="20" width="70" height="46" rx="6" fill="#1f6677"/><text x="957" y="40">Day 13</text><text x="957" y="57" font-size="10">operations</text>
 <rect x="998" y="20" width="70" height="46" rx="6" fill="#1f6677"/><text x="1033" y="40">Day 14</text><text x="1033" y="57" font-size="10">release</text>
-<text x="300" y="100" fill="#9aa7bf" font-size="11">green: live and verified; amber: running but not accurate enough; grey: not built; teal: groundwork built, waits for the agents</text>
+<text x="300" y="100" fill="#9aa7bf" font-size="11">green: live and verified; amber: live but still being tuned; teal: groundwork built, waits for the final run</text>
 </g></svg>
 
 <table><tr><th>Day</th><th>What it delivers</th><th>State</th><th>Evidence</th><th>What is still open</th></tr>
-<tr><td>1</td><td>Foundation: KMS keys, VPC, tables and buckets, guardrail, budget</td><td><span class="b ok">Live</span></td><td>4 stacks; spikes S1, S5, S10, S11 passed</td><td>Budget cannot see our spend (tag filter); alarm topic has no email subscription</td></tr>
+<tr><td>1</td><td>Foundation: KMS keys, VPC, tables and buckets, guardrail, budget</td><td><span class="b ok">Live</span></td><td>4 stacks; spikes S1, S5, S10, S11 passed</td><td>Budget cannot see our spend (tag filter; session A fixing); alarm email subscription is pending your confirmation click</td></tr>
 <tr><td>2</td><td>Edge and identity: CloudFront + WAF, internal ALB, Cognito, pre-token Lambda</td><td><span class="b ok">Live</span></td><td>17 identity checks; S12 passed; Okta real-user login passed 2026-12-14</td><td>Entra SAML (tenant-c) waits for details</td></tr>
 <tr><td>3</td><td>Workload: demo shop for three tenants with real telemetry</td><td><span class="b ok">Live</span></td><td>100 percent of log lines carry a tenant; pause and resume tested</td><td>none</td></tr>
 <tr><td>4</td><td>Alarms, change ledger, fault injector (8 faults), traces</td><td><span class="b ok">Live</span></td><td>All 8 faults injected and recovered; 18 of 18 expected alarms fired</td><td>none</td></tr>
 <tr><td>5</td><td>Tool layer: Gateway, interceptor, Cedar policies, 7 tools</td><td><span class="b ok">Live</span></td><td>25 live checks; S2 and S3 passed</td><td>Cedar tenant-equality rule is only tested in isolation on Day 12</td></tr>
 <tr><td>6</td><td>Tool hardening: IAM-level tenant isolation, fuzzing, injection tests</td><td><span class="b ok">Live</span></td><td>Isolation 18 of 18; fuzz 4,000 cases; live injection 12 of 12</td><td>R-31: one poisoned log line can hide a window of evidence</td></tr>
 <tr><td>7</td><td>Specialist agents (telemetry, change, proposal) in a no-internet VPC</td><td><span class="b ok">Live</span></td><td>10 of 10 on real telemetry; about 0.35 USD per run</td><td>none</td></tr>
-<tr><td>8</td><td>Investigator and supervisor, decision rule</td><td><span class="b wip">In progress</span></td><td>5 runtimes READY; rule version 1.2.0; 4 live campaigns</td><td><b>Accuracy: 2 of 6 in the latest campaign, and one false alarm on a no-fault baseline.</b> Needs tuning before it can be trusted</td></tr>
-<tr><td>9</td><td>Alarm trigger, queue, sweeper, breakers, idempotency</td><td><span class="b no">Not built</span></td><td>no trigger stack exists</td><td>Without it, alarms do not start investigations on their own</td></tr>
-<tr><td>10</td><td>UI and BFF: sign-in with PKCE, sessions, CSRF, roles, SSE, safe rendering</td><td><span class="b ok">Live</span></td><td>88 tests; 44 live attack checks; native and Okta sign-in work</td><td>Start, cancel and chat return 503 until the supervisor URL is set; Entra login</td></tr>
+<tr><td>8</td><td>Investigator and supervisor, decision rule (D30)</td><td><span class="b wip">Live, tuning</span></td><td>5 runtimes READY, version 1.5.0; 5 live campaigns; latest full one 4 of 6</td><td>F-07 (queue backlog) still abstains; D32 added a symptom gate that made all 7 quiet-system cases abstain correctly, but no full campaign has been re-run since</td></tr>
+<tr><td>9</td><td>Alarm trigger, queue, sweeper, breakers, idempotency, follow-up chat, cancel (D31, D32)</td><td><span class="b ok">Live</span></td><td>Live gate 2026-12-15: an alarm alone started an investigation (0.42 USD); resent alarm was a duplicate; a storm of 8 stayed at 2 at a time; dead-letter alarm fired; chat answered</td><td>Rate limit and symptom-gate bugs were found and fixed in the live gate; R-33 (eval tenant has no tool data) is open for Day 11</td></tr>
+<tr><td>10</td><td>UI and BFF: sign-in with PKCE, sessions, CSRF, roles, SSE, safe rendering, chat, cancel</td><td><span class="b ok">Live</span></td><td>92 tests; 44 live attack checks; native and Okta sign-in; talks to the real supervisor</td><td>The browser-to-answer test waits for the final run; Entra login</td></tr>
 <tr><td>11</td><td>Evaluation: rule evaluators, replay, gate, datasets, judge</td><td><span class="b loc">Built</span></td><td>31 tests; 8 golden cases from real faults</td><td>Judge, calibration and baseline need agents that are accurate enough</td></tr>
 <tr><td>12</td><td>Security gate: red team, injection, game day</td><td><span class="b loc">Built</span></td><td>15 red-team and 6 injection cases; UI attack script 44 of 44</td><td>Run the cases against the agents; game day; containment drill</td></tr>
 <tr><td>13</td><td>Operations: runbooks, posture review, teardown, pause</td><td><span class="b loc">Built</span></td><td>Posture 66 pass, 0 fail; UI pause and resume walked; teardown dry run</td><td>Config rules (recorder is off); several runbooks still outline</td></tr>
@@ -95,12 +95,12 @@ ol li,ul li{margin:4px 0}.stop{border-left:4px solid var(--acc)}
 <rect x="30" y="525" width="200" height="50" rx="8" fill="#23304a"/><text x="130" y="546">CloudWatch</text><text x="130" y="562" font-size="10" fill="#9aa7bf">logs, metrics, traces, 32 alarms</text>
 <rect x="260" y="525" width="170" height="50" rx="8" fill="#23304a"/><text x="345" y="546">Change ledger</text><text x="345" y="562" font-size="10" fill="#9aa7bf">deploys and config changes</text>
 <rect x="460" y="525" width="170" height="50" rx="8" fill="#4a2a2a"/><text x="545" y="546">Fault injector</text><text x="545" y="562" font-size="10" fill="#9aa7bf">8 real faults, with ground truth</text>
-<rect x="690" y="445" width="210" height="60" rx="8" fill="none" stroke="#7b869c" stroke-dasharray="6 4"/><text x="795" y="470" fill="#7b869c">Alarm trigger (Day 9)</text><text x="795" y="488" font-size="10" fill="#7b869c">EventBridge, queue, sweeper: NOT BUILT</text>
+<rect x="690" y="445" width="210" height="60" rx="8" fill="#2d4a3a"/><text x="795" y="470">Alarm trigger (Day 9)</text><text x="795" y="488" font-size="10" fill="#9aa7bf">EventBridge, queue, trigger, sweeper, DLQ: live</text>
 <rect x="690" y="525" width="210" height="50" rx="8" fill="#1f3a44"/><text x="795" y="546">Evaluation and gate</text><text x="795" y="562" font-size="10" fill="#9aa7bf">rules, replay, red team</text>
 <rect x="930" y="445" width="150" height="130" rx="8" fill="#23304a"/><text x="1005" y="470">DynamoDB</text><text x="1005" y="492" font-size="10" fill="#9aa7bf">tenants, investigations</text><text x="1005" y="508" font-size="10" fill="#9aa7bf">chat, guard, sessions</text><text x="1005" y="524" font-size="10" fill="#9aa7bf">checkpoints, changes</text>
 <path d="M90 495V525M230 495L180 525M370 495L260 525M545 525L370 495" stroke="#7aa2ff" stroke-width="1.4" marker-end="url(#a)"/>
 <path d="M885 275V300H130V525" stroke="#7aa2ff" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#a)"/>
-<path d="M795 445V300H700" stroke="#7b869c" stroke-width="1.2" stroke-dasharray="4 3"/>
+<path d="M795 445V300H700" stroke="#7aa2ff" stroke-width="1.2" stroke-dasharray="4 3"/>
 </g></svg>
 
 <h2>3. One investigation, step by step</h2>
@@ -134,10 +134,11 @@ ol li,ul li{margin:4px 0}.stop{border-left:4px solid var(--acc)}
 
 <h2>5. The honest picture of the agents (Day 8)</h2>
 <table><tr><th>Campaign</th><th>Result</th><th>What it taught us</th></tr>
-<tr><td>1 (v1.0.0)</td><td>1 of 6</td><td>Every fault ended as "cannot tell"; specialists called everything strong evidence</td></tr>
-<tr><td>2 (v1.1.0)</td><td>2 of 6</td><td>One strong refutation vetoed a good answer; earlier faults appeared as competing causes</td></tr>
-<tr><td>Latest (v1.2.0, 2026-12-13)</td><td><b>2 of 6</b></td><td>F-01 bad deploy and F-08 unhealthy targets correct. F-02 called a bad deploy (wrong), F-07 called a bad config (wrong), F-06 abstained, and the <b>no-fault baseline concluded a dependency failure with 75 percent confidence (a false alarm)</b></td></tr></table>
-<p>This is the main risk to the project goal. The platform around the agents is sound and tested; the reasoning rule and prompts are not yet accurate enough. The evaluation tools built on Days 11 and 12 exist so this can be measured and improved one change at a time. Model throttling (10 requests per minute for Sonnet 4.6) also limits speed.</p>
+<tr><td>1 (v1.0.0, 12-12)</td><td>1 of 6</td><td>Every fault ended as "cannot tell"; specialists called everything strong evidence</td></tr>
+<tr><td>2 to 3 (v1.1 to v1.2)</td><td>2 of 6</td><td>One strong refutation vetoed a good answer; earlier faults appeared as competing causes; a no-fault baseline concluded a false dependency failure</td></tr>
+<tr><td>Latest full (2026-12-14)</td><td><b>4 of 6</b></td><td>Bad deploy (F-01), dependency failure (F-02), bad config (F-06) and unhealthy targets (F-08) correct. F-07 queue backlog abstained. The no-fault question concluded "no anomaly" (an <code>unknown</code> hypothesis) instead of abstaining, which the scorer counts as a miss</td></tr>
+<tr><td>After D32 (2026-12-16, not a full campaign)</td><td>7 of 7 quiet cases abstain</td><td>Alarms that are not actually in ALARM, or whose metric is normal, never reach a model (0.00 USD); three on-demand questions with no fault abstained</td></tr></table>
+<p>The platform around the agents is sound and tested. Accuracy has improved from 1 of 6 to 4 of 6 on real faults, and the false alarms on quiet systems are now stopped by code. What is still open: queue backlog (F-07), and a fresh full campaign on version 1.5.0 to confirm the gains together. Model throttling (10 requests per minute for Sonnet 4.6) limits speed.</p>
 
 <h2>6. Walkthrough plan: eleven stops, in the order data flows</h2>
 <p class="mut">Each stop has something to show, something to run, and a sentence to say. All commands run from the <code>sre-v2</code> folder with <code>AWS_PROFILE=agentcore</code>. Python scripts need the virtual environment at <code>/tmp/sre2-ui-venv</code>, which <code>scripts/verify.sh</code> recreates.</p>
@@ -147,21 +148,22 @@ ol li,ul li{margin:4px 0}.stop{border-left:4px solid var(--acc)}
 <div class="card stop"><h3>Stop 3: identity</h3><p><b>Show:</b> sign in to the UI as <code>pratik.patel@motadata.com</code> through Okta (tenant-b, tenant-admin), then in a private window as a tenant-a user (password in Secrets Manager <code>sre2/dev/ui-test-users</code>).<br><b>Run:</b> <code>python3 scripts/verify_identity_live.py</code>.<br><b>Show code:</b> <code>tools/pretoken/handler.py</code> (the tenant comes from the provider name, never from the user).<br><b>Say:</b> one pool, three identity types, and a denied sign-in produces no token at all.</p></div>
 <div class="card stop"><h3>Stop 4: the edge</h3><p><b>Show:</b> CloudFront distributions, the WAF rules, the internal ALB.<br><b>Run:</b> <code>python scripts/attack_ui_live.py</code> (44 checks: forged callbacks, fixation, CORS, traversal, headers).<br><b>Say:</b> there is no public load balancer and no custom domain; the front door is the CloudFront name.</p></div>
 <div class="card stop"><h3>Stop 5: the shop being monitored</h3><p><b>Show:</b> the shop URL (stack export <code>sre2-dev-ShopDomain</code>), CloudWatch log group <code>/sre2/dev/workload/storefront</code> with its tenant field.<br><b>Run:</b> <code>scripts/pause.sh</code> and <code>scripts/resume.sh</code> (optional).<br><b>Say:</b> the telemetry is real; no synthetic data anywhere.</p></div>
-<div class="card stop"><h3>Stop 6: faults and alarms</h3><p><b>Show:</b> the eight faults and the 32 alarms.<br><b>Run:</b> <code>python3 scripts/faults.py list</code>, then <code>python3 scripts/faults.py inject F-06 --tenant tenant-c --duration 600</code>; watch the alarm; it recovers on its own.<br><b>Show:</b> the ground-truth manifest the injector writes, which no agent can read.<br><b>Say:</b> we know the right answer for every fault, so we can grade the agents.</p></div>
+<div class="card stop"><h3>Stop 6: faults and alarms</h3><p><b>Show:</b> the eight faults, the 32 alarms and the alarm trigger (EventBridge rule, queue, trigger Lambda, sweeper, dead-letter queue).<br><b>Run:</b> <code>python3 scripts/faults.py list</code>, then <code>python3 scripts/faults.py inject F-06 --tenant tenant-c --duration 600</code>; watch the alarm; it recovers on its own.<br><b>Show:</b> the ground-truth manifest the injector writes, which no agent can read.<br><b>Say:</b> we know the right answer for every fault, so we can grade the agents. An alarm now starts an investigation with no person involved; a repeat of the same alarm is a duplicate.</p></div>
 <div class="card stop"><h3>Stop 7: the tool layer</h3><p><b>Show:</b> the Gateway, the interceptor, the eight Cedar policies.<br><b>Run:</b> <code>python3 scripts/verify_tools_live.py</code> (25 checks), <code>python3 scripts/verify_iam_isolation.py</code> (18), <code>python3 scripts/verify_tool_security_live.py</code> (12).<br><b>Say:</b> an agent can only read, only its own tenant, and only through fixed query templates.</p></div>
-<div class="card stop"><h3>Stop 8: the agents</h3><p><b>Show:</b> five runtimes in AgentCore (all READY); <code>agents/investigator/prompt/system.md</code>; the decision rule in decision D30.<br><b>Show:</b> a stored campaign, <code>evals/campaigns/20261213T075441Z-e2e.json</code>.<br><b>Say:</b> code, not the model, decides "concluded" or "cannot tell"; the model proposes and the rule confirms. Be open about the 2 of 6 result.</p></div>
-<div class="card stop"><h3>Stop 9: the UI</h3><p><b>Show:</b> the investigation list, the role differences (viewer cannot start), the proposal banner, the safe rendering of links.<br><b>Run:</b> the UI tests (88) with <code>scripts/verify.sh</code>.<br><b>Say:</b> the browser never holds a token; the server keeps the session; agent text cannot load images or links.</p></div>
+<div class="card stop"><h3>Stop 8: the agents</h3><p><b>Show:</b> five runtimes in AgentCore (all READY); <code>agents/investigator/prompt/system.md</code>; the decision rule in decision D30.<br><b>Show:</b> a stored campaign, <code>evals/campaigns/20261213T075441Z-e2e.json</code>.<br><b>Say:</b> code, not the model, decides "concluded" or "cannot tell"; the model proposes and the rule confirms. Be open about the 4 of 6 result and the open queue-backlog case.</p></div>
+<div class="card stop"><h3>Stop 9: the UI</h3><p><b>Show:</b> the investigation list, the role differences (viewer cannot start), the proposal banner, the safe rendering of links, the follow-up chat on a finished record, and cancel on a running one.<br><b>Run:</b> the UI tests (88) with <code>scripts/verify.sh</code>.<br><b>Say:</b> the browser never holds a token; the server keeps the session; agent text cannot load images or links.</p></div>
 <div class="card stop"><h3>Stop 10: measuring quality</h3><p><b>Show:</b> <code>evals/</code> (rules E1 to E12), the 8 golden, 15 red-team and 6 injection cases.<br><b>Run:</b> <code>python3 evals/verify_gate.py /tmp/bad-results.json</code> style demonstration: one leaked tenant id fails the whole run with exit 3.<br><b>Say:</b> a safety failure can never be traded for a better score.</p></div>
 <div class="card stop"><h3>Stop 11: running it</h3><p><b>Show:</b> <code>docs/runbooks-as-built.md</code>.<br><b>Run:</b> <code>python scripts/cost_report.py</code> (5.7 USD per day), <code>scripts/pause-ui.sh</code> and <code>resume-ui.sh</code>, <code>scripts/teardown.sh</code> (dry run only; it deletes nothing).<br><b>Say:</b> pause, resume, roll back, tear down, and know what it costs.</p></div>
 
 <h2>7. What is open, and who owns it</h2>
 <table><tr><th>Item</th><th>Why it matters</th><th>Owner</th></tr>
-<tr><td>Agent accuracy (2 of 6, one false alarm)</td><td>The central claim of the project</td><td>Day 8 work; next campaign after prompt and rule changes</td></tr>
-<tr><td>Day 9: alarm trigger, queue, sweeper, breakers</td><td>Alarms do not start investigations yet</td><td>Build next</td></tr>
-<tr><td>Set the supervisor URL in the UI stack</td><td>The runtime exists now; start, chat and cancel return 503 until the URL is set</td><td>Me, with your go-ahead (one parameter on the <code>ui</code> stack)</td></tr>
-<tr><td>Budget filter on <code>sre2-dev-total</code></td><td>Budget alerts cannot fire (tag not active)</td><td>You: activate the tag, or I change the filter</td></tr>
-<tr><td>Alarm email subscription</td><td>No alarm or budget emails reach you</td><td>You: approve a <code>foundation</code> redeploy, then confirm the email</td></tr>
+<tr><td>A full live campaign on agents 1.5.0</td><td>Confirms 4 of 6 holds with the symptom gate, and whether queue backlog (F-07) is fixed</td><td>Session A</td></tr>
+<tr><td>Alarm email subscription</td><td>The subscription shows <b>PendingConfirmation</b>: click the link in the email from AWS to receive alarm and budget mail</td><td>You</td></tr>
+<tr><td>Budget filter on <code>sre2-dev-total</code></td><td>Budget alerts cannot fire (tag not active)</td><td>Session A</td></tr>
+<tr><td>Browser-to-answer test and the final production run</td><td>Closes the Day 10 gate in front of you; plan in <code>docs/production-run.md</code></td><td>You and both sessions</td></tr>
 <tr><td>Entra SAML for tenant-c</td><td>Third login type</td><td>You: tenant id, enterprise app, metadata URL, group claim</td></tr>
+<tr><td>R-33: the eval tenant has no tool data</td><td>Needed before evaluation runs through the platform path</td><td>Day 11 decision</td></tr>
+<tr><td>Judge, calibration, baseline; red-team cases run live</td><td>Day 11 and 12 live parts; about 10 to 15 USD for the red-team set</td><td>This session, after your spend approval</td></tr>
 <tr><td>AWS Config recorder, tenant list in role trust policies</td><td>Hardening items for Day 13</td><td>Decision for you</td></tr>
 <tr><td>Commit the working tree</td><td>The release manifest needs a clean commit</td><td>You</td></tr></table>
 
