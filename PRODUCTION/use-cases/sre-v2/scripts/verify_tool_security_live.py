@@ -13,7 +13,7 @@ sys.path.insert(0, __file__.rsplit("/", 1)[0])
 from verify_tools_live import Mcp, err_code, token  # noqa: E402  (reuses the live helpers)
 
 ap = argparse.ArgumentParser(); ap.add_argument("--env", default="dev"); a = ap.parse_args()
-S = boto3.Session(profile_name="agentcore", region_name="us-east-1")
+S = boto3.Session(profile_name=__import__("os").environ.get("AWS_PROFILE", "agentcore"), region_name="us-east-1")
 cf, logs, lam = S.client("cloudformation"), S.client("logs"), S.client("lambda")
 ident = {o["OutputKey"]: o["OutputValue"] for o in cf.describe_stacks(StackName=f"sre2-{a.env}-identity")["Stacks"][0]["Outputs"]}
 GROUP, STREAM = f"/sre2/{a.env}/workload/storefront", f"security-canary-{uuid.uuid4().hex[:8]}"

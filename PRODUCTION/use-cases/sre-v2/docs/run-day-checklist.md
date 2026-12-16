@@ -1,6 +1,6 @@
 # Run-day checklist
 Status: Draft v1.0 | Date: 2026-12-16 | Depends on: [production-run.md](production-run.md); [runbooks-as-built.md](runbooks-as-built.md)
-Keep this next to the browser. Tick as you go. The long version with reasons is [production-run.md](production-run.md). Commands run from the `sre-v2` folder with `AWS_PROFILE=agentcore`; Python scripts use `/tmp/sre2-ui-venv/bin/python` (`scripts/verify.sh` recreates it).
+Keep this next to the browser. Tick as you go. The long version with reasons is [production-run.md](production-run.md). Commands run from the `sre-v2` folder with `AWS_PROFILE=agentcore`; Python scripts use `.venv/bin/python` (`scripts/verify.sh` recreates it).
 ## Before (state on 2026-12-16)
 - [x] Day 9 trigger live, D31 chat and cancel live, UI features on
 - [ ] Alarm email: click the AWS confirmation link (subscription shows PendingConfirmation)

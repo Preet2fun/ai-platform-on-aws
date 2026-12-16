@@ -7,7 +7,7 @@ can see, using the VERIFIED unit prices in scripts/cost-model-calc.py, and clear
   * always-on run-rate (hours since each resource was created, at its current size),
   * metered usage that is not visible from resource state (CloudWatch ingest, data transfer, WAF requests, Bedrock for chat): not estimated here,
   * agent investigation spend recorded in the investigations table (real usage fields).
-  AWS_PROFILE=agentcore /tmp/sre2-ui-venv/bin/python scripts/cost_report.py [--out release/cost-<date>.json]"""
+  AWS_PROFILE=agentcore .venv/bin/python scripts/cost_report.py [--out release/cost-<date>.json]"""
 import argparse
 import datetime as dt
 import importlib.util

@@ -15,7 +15,7 @@ import boto3, requests
 from botocore.exceptions import ClientError
 
 REGION = "us-east-1"
-S = boto3.Session(profile_name="agentcore", region_name=REGION)
+S = boto3.Session(profile_name=__import__("os").environ.get("AWS_PROFILE", "agentcore"), region_name=REGION)
 cip, lam, iam, sts = S.client("cognito-idp"), S.client("lambda"), S.client("iam"), S.client("sts")
 ACCOUNT = sts.get_caller_identity()["Account"]
 SUF = secrets.token_hex(3)

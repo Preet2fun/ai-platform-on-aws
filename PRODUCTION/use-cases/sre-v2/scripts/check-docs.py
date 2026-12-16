@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = [p for p in ROOT.rglob("*.md") if "_from-v1" not in p.parts and "archive" not in p.parts and "runbooks" not in p.parts and "prompt" not in p.parts]  # runbooks are data (front matter checked by ingest_runbooks.py); agent prompts are model input
+FILES = [p for p in ROOT.rglob("*.md") if ".venv" not in p.parts and "_from-v1" not in p.parts and "archive" not in p.parts and "runbooks" not in p.parts and "prompt" not in p.parts]  # runbooks are data (front matter checked by ingest_runbooks.py); agent prompts are model input
 errors: list[str] = []
 
 

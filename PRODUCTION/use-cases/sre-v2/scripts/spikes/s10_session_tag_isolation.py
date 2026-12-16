@@ -8,7 +8,7 @@ import boto3
 from botocore.exceptions import ClientError
 
 REGION = "us-east-1"
-sess = boto3.Session(profile_name="agentcore", region_name=REGION)
+sess = boto3.Session(profile_name=__import__("os").environ.get("AWS_PROFILE", "agentcore"), region_name=REGION)
 iam, ddb, sts = sess.client("iam"), sess.client("dynamodb"), sess.client("sts")
 acct = sts.get_caller_identity()
 ACCOUNT, CALLER = acct["Account"], acct["Arn"]

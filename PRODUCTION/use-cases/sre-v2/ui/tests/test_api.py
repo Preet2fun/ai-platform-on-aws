@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 
 from app.config import Settings
-from app.supervisor import SupervisorClient, SupervisorRejected, SupervisorUnavailable, SupervisorUnsupported, runtime_session_id
+from app.supervisor_client import SupervisorClient, SupervisorRejected, SupervisorUnavailable, SupervisorUnsupported, runtime_session_id
 from tests.helpers import Harness, post
 
 CONTRACTS = Path(os.environ.get("CONTRACTS_DIR", Path(__file__).resolve().parents[2] / "contracts"))
@@ -178,7 +178,7 @@ class TenantIsolationTests(ApiBase):
         self.assertTrue(all(call[1] == "tenant-a" for call in self.h.store.calls))
 
     def test_foreign_cursor_is_refused(self):
-        from app.store import encode_cursor
+        from app.tenant_store import encode_cursor
         c, _ = self.h.login(tenant="tenant-a")
         cur = encode_cursor({"tenant_id": "tenant-b", "investigation_id": "inv-bbbbbbbb"})
         self.assertEqual(c.get(f"/api/investigations?cursor={cur}").status_code, 400)
@@ -321,7 +321,7 @@ class ChatTests(ApiBase):
 class KeepaliveAndChatRules(ApiBase):
     def test_http_client_enables_tcp_keepalive(self):
         import socket
-        from app.supervisor import keepalive_options
+        from app.supervisor_client import keepalive_options
         opts = keepalive_options()
         self.assertIn((socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1), opts)
         self.assertGreaterEqual(len(opts), 3)                               # idle, interval and count are set where the platform has them

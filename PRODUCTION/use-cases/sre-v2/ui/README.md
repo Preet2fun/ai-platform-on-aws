@@ -7,16 +7,16 @@ Status: Draft v1.0 (Day 10 build) | Date: 2026-12-12 | Depends on: [ui-and-bff.m
 | `app/main.py` | FastAPI routes, middleware (headers, request id, body limit, logging), CSRF, rate limits |
 | `app/oidc.py` | PKCE, authorize URL, token verification against the pool JWKS, token endpoint calls |
 | `app/sessions.py` | Server-side sessions, single-use login state, idempotency claims |
-| `app/store.py` | Tenant-scoped DynamoDB access through the tenant-tagged role (D24, D40) |
-| `app/supervisor.py` | Port to the supervisor runtime; the request shape is documented in its docstring |
+| `app/tenant_store.py` | Tenant-scoped DynamoDB access through the tenant-tagged role (D24, D40) |
+| `app/supervisor_client.py` | Port to the supervisor runtime; the request shape is documented in its docstring |
 | `app/sanitize.py` | Removal of links, images, HTML and hidden characters from agent output; field allow-list |
 | `app/authz.py` | Role matrix |
 | `static/` | The single-page app (no inline script or style, no third-party code) |
 | `tests/` | Unit tests; they run in the image build (`--target test`) |
 ## Run the tests locally
 ```
-python3.12 -m venv /tmp/sre2-ui-venv && /tmp/sre2-ui-venv/bin/pip install -r ui/requirements.txt jsonschema==4.23.0
-cd ui && PYTHONPATH=. /tmp/sre2-ui-venv/bin/python -m unittest discover -s tests -t .
+python3.12 -m venv .venv && .venv/bin/pip install -r ui/requirements.txt jsonschema==4.23.0
+PYTHONPATH=ui .venv/bin/python -m unittest discover -s ui/tests -t ui
 ```
 ## Live attack checks
 `scripts/attack_ui_live.py` runs 46 unauthenticated checks against the deployed UI (login flow, forged callbacks, fixation, headers, CORS, traversal, body limits). With `--session-cookie`, `--csrf` and `--role` from a browser sign-in it adds the CSRF, role, tenant-tamper and (with `--destroy`) logout-replay checks. It never starts an investigation.

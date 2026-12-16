@@ -26,8 +26,8 @@ from .config import Settings
 from .oidc import AuthError, CognitoClient, TokenVerifier, authorize_url, logout_url, make_pkce
 from .sanitize import Counter, public_record, sanitize_text, sanitize_tree, summary_row
 from .sessions import Session, SessionManager
-from .store import INVESTIGATION_ID
-from .supervisor import SupervisorClient, SupervisorRejected, SupervisorUnavailable, SupervisorUnsupported, new_investigation_id
+from .tenant_store import INVESTIGATION_ID
+from .supervisor_client import SupervisorClient, SupervisorRejected, SupervisorUnavailable, SupervisorUnsupported, new_investigation_id
 
 SESSION_COOKIE = "__Host-sre2_session"
 LOGIN_COOKIE = "__Host-sre2_login"

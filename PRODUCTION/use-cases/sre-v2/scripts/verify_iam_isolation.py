@@ -9,7 +9,7 @@ import argparse, sys
 import boto3
 
 ap = argparse.ArgumentParser(); ap.add_argument("--env", default="dev"); a = ap.parse_args()
-S = boto3.Session(profile_name="agentcore", region_name="us-east-1")
+S = boto3.Session(profile_name=__import__("os").environ.get("AWS_PROFILE", "agentcore"), region_name="us-east-1")
 iam, sts = S.client("iam"), S.client("sts")
 acct = sts.get_caller_identity()["Account"]
 R = f"arn:aws:iam::{acct}:role/sre2-{a.env}"

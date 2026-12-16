@@ -9,7 +9,7 @@ import boto3, requests
 from botocore.exceptions import ClientError
 
 ap = argparse.ArgumentParser(); ap.add_argument("--env", default="dev"); args = ap.parse_args()
-s = boto3.Session(profile_name="agentcore", region_name="us-east-1")
+s = boto3.Session(profile_name=__import__("os").environ.get("AWS_PROFILE", "agentcore"), region_name="us-east-1")
 cf, cip, ddb = s.client("cloudformation"), s.client("cognito-idp"), s.client("dynamodb")
 out = {o["OutputKey"]: o["OutputValue"] for o in cf.describe_stacks(StackName=f"sre2-{args.env}-identity")["Stacks"][0]["Outputs"]}
 POOL, DOM = out["UserPoolId"], out["CognitoDomain"]

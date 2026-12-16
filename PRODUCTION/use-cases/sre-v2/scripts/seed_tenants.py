@@ -8,7 +8,7 @@ import argparse, time
 import boto3
 
 ap = argparse.ArgumentParser(); ap.add_argument("--env", default="dev"); args = ap.parse_args()
-s = boto3.Session(profile_name="agentcore", region_name="us-east-1")
+s = boto3.Session(profile_name=__import__("os").environ.get("AWS_PROFILE", "agentcore"), region_name="us-east-1")
 out = {o["OutputKey"]: o["OutputValue"] for o in s.client("cloudformation").describe_stacks(StackName=f"sre2-{args.env}-identity")["Stacks"][0]["Outputs"]}
 t = s.resource("dynamodb").Table(f"sre2-{args.env}-tenants")
 now = int(time.time())

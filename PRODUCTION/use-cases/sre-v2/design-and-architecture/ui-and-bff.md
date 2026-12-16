@@ -13,7 +13,7 @@ The agent UI lets a tenant user list investigations, start an on-demand one, wat
 | Authorization | Role claim and tenant claim from the verified token held in the server-side session; tenant never taken from path, query, header or body (a body that names one is rejected). Tenant data is reached only through the tenant-tagged role `sre2-<env>-ui-tenant-data` (D40), so IAM also binds every read and write to the session's tenant. Another tenant's object id answers 404, the same as a missing one |
 | Progress | Server-sent events. The BFF polls the tenant's investigations partition every 3 seconds while a browser is connected and emits ids, status, phase and terminal reason only (D40). A comment heartbeat keeps the CloudFront and ALB connections open; the stream closes after 5 minutes and the browser reconnects and receives a fresh snapshot |
 | Chat | The BFF stores the user message, returns 202, and asks the supervisor (user token as bearer) in a background thread; the supervisor writes the answer to the chat table and the page polls the transcript. A failed call leaves a fixed notice (D40) |
-| Supervisor call | HTTPS to the runtime invocation endpoint with the user's access token as bearer; the runtime authorizer verifies it again. The BFF task role has no invoke permission (D40). Request shape: `ui/app/supervisor.py` |
+| Supervisor call | HTTPS to the runtime invocation endpoint with the user's access token as bearer; the runtime authorizer verifies it again. The BFF task role has no invoke permission (D40). Request shape: `ui/app/supervisor_client.py` |
 
 ## 3. API (BFF)
 | Method and path | Role | Purpose |

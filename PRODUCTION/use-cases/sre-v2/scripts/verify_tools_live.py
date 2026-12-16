@@ -8,7 +8,7 @@ import argparse, json, statistics, sys, time, uuid
 import boto3, requests
 
 ap = argparse.ArgumentParser(); ap.add_argument("--env", default="dev"); a, _ = ap.parse_known_args()
-S = boto3.Session(profile_name="agentcore", region_name="us-east-1")
+S = boto3.Session(profile_name=__import__("os").environ.get("AWS_PROFILE", "agentcore"), region_name="us-east-1")
 cf, cip, ddb, logs = S.client("cloudformation"), S.client("cognito-idp"), S.client("dynamodb"), S.client("logs")
 O = lambda st: {o["OutputKey"]: o["OutputValue"] for o in cf.describe_stacks(StackName=f"sre2-{a.env}-{st}")["Stacks"][0]["Outputs"]}
 ident, tools = O("identity"), O("tools")

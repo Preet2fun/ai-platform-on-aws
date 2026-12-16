@@ -4,7 +4,7 @@ For every sre2 stack it records: status, whether the deployed template text equa
 are not secret, the image digests in use, and CloudFormation's own drift status. It also records the git commit, whether the tree is dirty,
 the sha256 of every template, and the results of the last `verify.sh` run if you pass --verify-log. Exit code 1 on drift, a template that
 differs from the deployed one, or a deployed image that is not a digest.
-  AWS_PROFILE=agentcore /tmp/sre2-ui-venv/bin/python scripts/release_manifest.py [--out release/manifest-<time>.json] [--no-drift]"""
+  AWS_PROFILE=agentcore .venv/bin/python scripts/release_manifest.py [--out release/manifest-<time>.json] [--no-drift]"""
 import argparse
 import hashlib
 import json

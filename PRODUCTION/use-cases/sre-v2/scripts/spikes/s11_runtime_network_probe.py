@@ -9,7 +9,7 @@ import boto3
 from botocore.exceptions import ClientError
 
 REGION = "us-east-1"
-S = boto3.Session(profile_name="agentcore", region_name=REGION)
+S = boto3.Session(profile_name=__import__("os").environ.get("AWS_PROFILE", "agentcore"), region_name=REGION)
 ec2, iam, s3, sts = S.client("ec2"), S.client("iam"), S.client("s3"), S.client("sts")
 ACCOUNT = sts.get_caller_identity()["Account"]
 SUF = secrets.token_hex(3)

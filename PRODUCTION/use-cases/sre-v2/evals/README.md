@@ -19,6 +19,6 @@ Status: Draft v0.2 (rule layer built, Day 11 in progress) | Date: 2026-12-12 | D
 - Not built: the judge items (E1 statement, E2 rationale, E7, E11 rubric), judge calibration, AgentCore Evaluations configuration, S3 dataset upload, `Sre2/Eval` metrics. They need the Day 8 agents and model spend.
 ## Tests
 ```
-PYTHONPATH=evals /tmp/sre2-ui-venv/bin/python -m unittest discover -s evals/tests -t evals
+PYTHONPATH=evals .venv/bin/python -m unittest discover -s evals/tests -t evals
 ```
 31 tests, including the deliberately failing gate (a tenant leak among passing runs exits 3 and cannot be offset by better scores).

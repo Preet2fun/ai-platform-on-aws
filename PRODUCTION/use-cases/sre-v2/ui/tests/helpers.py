@@ -14,7 +14,7 @@ from app.config import Settings
 from app.main import Deps, RateLimiter, create_app
 from app.oidc import AuthError, TokenVerifier
 from app.sessions import MemoryKV, SessionManager
-from app.supervisor import SupervisorClient
+from app.supervisor_client import SupervisorClient
 
 ISSUER = "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_TEST"
 CLIENT = "testclient123"
@@ -107,7 +107,7 @@ class FakeStore:
     def list_investigations(self, tenant, limit, cursor):
         self.calls.append(("list", tenant))
         if cursor:
-            from app.store import decode_cursor
+            from app.tenant_store import decode_cursor
             decode_cursor(cursor, tenant)
         return sorted(self.items.get(tenant, {}).values(), key=lambda i: i["investigation_id"], reverse=True)[:limit], None
 

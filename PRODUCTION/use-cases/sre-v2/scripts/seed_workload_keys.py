@@ -8,7 +8,7 @@ import argparse, json, secrets
 import boto3
 
 ap = argparse.ArgumentParser(); ap.add_argument("--env", default="dev"); ap.add_argument("--rotate", action="store_true"); a = ap.parse_args()
-sm = boto3.Session(profile_name="agentcore", region_name="us-east-1").client("secretsmanager")
+sm = boto3.Session(profile_name=__import__("os").environ.get("AWS_PROFILE", "agentcore"), region_name="us-east-1").client("secretsmanager")
 name = f"sre2/{a.env}/workload-tenant-keys"
 value = json.dumps({t: secrets.token_urlsafe(32) for t in ("tenant-a", "tenant-b", "tenant-c")})
 try:

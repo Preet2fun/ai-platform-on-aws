@@ -2,7 +2,7 @@
 """Read-only security and hygiene review of the SRE v2 environment (Day 13: Access Analyzer review, Config-style checks, tag audit).
 Makes only Describe, Get and List calls plus accessanalyzer:ValidatePolicy (no cost beyond API calls). Prints PASS, WARN or FAIL per
 check and writes the full result to a JSON file. Exit code 1 when any FAIL.
-  AWS_PROFILE=agentcore /tmp/sre2-ui-venv/bin/python scripts/review_posture.py [--out evals/posture.json]"""
+  AWS_PROFILE=agentcore .venv/bin/python scripts/review_posture.py [--out evals/posture.json]"""
 import argparse
 import json
 import os

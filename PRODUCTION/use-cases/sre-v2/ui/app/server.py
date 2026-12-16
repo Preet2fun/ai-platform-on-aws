@@ -4,8 +4,8 @@ from .config import Settings
 from .main import Deps, create_app
 from .oidc import CognitoClient, TokenVerifier
 from .sessions import DynamoKV, SessionManager
-from .store import TenantCredentials, TenantStore
-from .supervisor import SupervisorClient
+from .tenant_store import TenantCredentials, TenantStore
+from .supervisor_client import SupervisorClient
 
 settings = Settings.from_env()
 app = create_app(Deps(

@@ -1,13 +1,10 @@
-# workload/: The pooled demo app (storefront, inventory, orders-worker, load generator) and its instrumentation
-
-Status: Draft v0.1 | Date: 2026-11-27 | Depends on: [DESIGN-PLAN (archived)](../archive/DESIGN-PLAN.md) section 13
-
-**Purpose.** The pooled demo app (storefront, inventory, orders-worker, load generator) and its instrumentation.
-
-**Filled by.** Task 4 (workload and ALB HTTPS), fault flags read by services in Task 8.
-
-**Will contain.** Service source, Dockerfiles (ARM64), OpenTelemetry and Application Signals setup, structured logging with `tenant_id`, per-tenant metrics, the load generator. Design: [../docs/01-architecture.md](../design-and-architecture/system-architecture.md) components C2 to C8; faults: [../docs/07-fault-catalog.md](../design-and-architecture/workload-and-fault-injection.md).
-
-Tests: unit tests; per-tenant telemetry smoke test (metrics, logs, traces appear with the right tenant).
-
-Status of this folder: scaffold only, no implementation.
+# workload/: the monitored shop
+Status: Draft v1.0 (as built) | Date: 2026-12-16 | Depends on: [../design-and-architecture/workload-and-fault-injection.md](../design-and-architecture/workload-and-fault-injection.md)
+A small multi-tenant shop on ECS Fargate that produces the real logs, metrics and traces the agents investigate. No synthetic telemetry.
+| Folder | Contents |
+|---|---|
+| `app/` | `common.py` (tenant resolution, structured logs, tracing, metrics) shared by `storefront.py`, `inventory.py`, `worker.py` and `loadgen.py` |
+| `storefront/`, `inventory/`, `worker/`, `loadgen/` | One Dockerfile and requirements per service; each image has a test stage |
+| `tests/` | Tests of the shared module |
+| `runbooks/` | Knowledge articles (ids `RB-W-nn`) that the agents' runbooks tool reads. They are not the operations runbooks in `docs/` |
+Build and deploy with `scripts/release-workload.sh`; pause with `scripts/pause.sh`. Faults are injected by the fault injector (`tools/faults`), never by editing the shop.

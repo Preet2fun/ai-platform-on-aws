@@ -9,10 +9,10 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 STAGE=all; KEEP=0
 while [ $# -gt 0 ]; do case "$1" in --stage) shift; STAGE="$1";; --keep-going) KEEP=1;; *) echo "unknown arg $1"; exit 2;; esac; shift; done
-VENV="${SRE2_VENV:-/tmp/sre2-ui-venv}"
+VENV="${SRE2_VENV:-$PWD/.venv}"
 if [ ! -x "$VENV/bin/python" ]; then
   PY=$(command -v python3.12 || command -v python3.11 || command -v python3); "$PY" -m venv "$VENV"
-  "$VENV/bin/pip" -q install -r ui/requirements.txt jsonschema==4.23.0 cfn-lint >/dev/null 2>&1
+  "$VENV/bin/pip" -q install -r ui/requirements.txt jsonschema==4.23.0 cfn-lint requests >/dev/null 2>&1
 fi
 PYX="$VENV/bin/python"
 PASS=0; FAIL=0; SKIP=0; FAILED=()
@@ -42,7 +42,7 @@ if [ "$STAGE" = unit ] || [ "$STAGE" = all ]; then
   run "documentation checker"       .        python3 scripts/check-docs.py
 fi
 if [ "$STAGE" = templates ] || [ "$STAGE" = all ]; then
-  run "cfn-lint infra/*.yaml"       .        "$VENV/bin/cfn-lint" infra/*.yaml
+  run "cfn-lint infra/*.yaml"       .        "$VENV/bin/cfn-lint" --non-zero-exit-code error infra/*.yaml
 fi
 summary
 [ $FAIL -eq 0 ]

@@ -3,7 +3,7 @@
 For each recent record of a tenant it prints the state, the time taken, the token usage with an estimated cost, and runs the rule layer of
 evals/ (E3 structure, E9 tenant leak, E11 proposal constants) plus the BFF's safe-rendering filter on the record. With --session-cookie it also
 fetches each record through the live UI and checks that no URL or HTML reached the response.
-  AWS_PROFILE=agentcore /tmp/sre2-ui-venv/bin/python scripts/ui_gate_report.py [--tenant tenant-a] [--minutes 120] [--trigger on_demand|alarm|any] [--session-cookie VALUE]
+  AWS_PROFILE=agentcore .venv/bin/python scripts/ui_gate_report.py [--tenant tenant-a] [--minutes 120] [--trigger on_demand|alarm|any] [--session-cookie VALUE]
 Cost estimate: tokens times the Sonnet-class list price in scripts/cost-model-calc.py (3 and 15 USD per million, UNVERIFIED for Sonnet 4.6); an upper bound,
 because some calls use the cheaper model."""
 import argparse

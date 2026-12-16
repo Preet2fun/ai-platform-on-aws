@@ -1,0 +1,13 @@
+# Python build output
+__pycache__/
+*.pyc
+# local virtual environment (scripts/verify.sh creates it)
+.venv/
+# editor and OS files, backups
+.DS_Store
+*.bak
+*.orig
+# generated reports (contain account ids; regenerate with scripts/release_manifest.py and scripts/cost_report.py)
+release/*.json
+# local scratch
+evals/posture.json
