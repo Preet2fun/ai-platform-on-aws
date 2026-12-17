@@ -4,7 +4,7 @@ var PAGES=Array.prototype.slice.call(document.querySelectorAll(".page"));
 var TABS=Array.prototype.slice.call(document.querySelectorAll("nav.tabs a"));
 var tocBox=document.getElementById("toc");
 var mermaidReady=typeof mermaid!=="undefined";
-if(mermaidReady){mermaid.initialize({startOnLoad:false,theme:"dark",securityLevel:"strict",flowchart:{htmlLabels:true,curve:"basis"},sequence:{useMaxWidth:true,mirrorActors:false},themeVariables:{fontFamily:"system-ui,sans-serif"}});}
+if(mermaidReady){mermaid.initialize({startOnLoad:false,theme:"dark",securityLevel:"strict",flowchart:{htmlLabels:true,curve:"basis"},sequence:{useMaxWidth:true,mirrorActors:false,wrap:true,width:170,height:46,actorFontSize:14,messageFontSize:14,noteFontSize:14,boxMargin:8,messageMargin:36},themeVariables:{fontFamily:"system-ui,sans-serif"}});}
 function slugFromHash(){var h=location.hash.replace(/^#\/?/,"").split("/")[0];return PAGES.some(function(p){return p.id==="p-"+h})?h:"overview";}
 function renderDiagrams(scope){
   if(!mermaidReady)return;

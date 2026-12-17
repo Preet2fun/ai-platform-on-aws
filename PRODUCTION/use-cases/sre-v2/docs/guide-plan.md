@@ -30,8 +30,8 @@ Purpose: produce one single-file HTML guide (seven tabs) for the SRE agent platf
 Each step: a live briefing on the real system, a draft of that part of the guide, the user's review in the browser, fixes, approval. A part is approved when the user can explain it back.
 | Step | Day | Work |
 |---|---|---|
-| 0 | 17 Dec | Guide skeleton and build script; open-source hygiene list |
-| 1 | 17 Dec | Page 1 |
+| 0 | 17 Dec | Guide skeleton and build script; open-source hygiene list (done) |
+| 1 | 17 Dec | Page 1 (draft written, in review) |
 | 2 | 18 Dec | Page 2 |
 | 3A | 18 Dec | Page 3: foundation, identity, federation (Entra) |
 | 3B | 19 Dec | Page 3: edge, BFF, UI |

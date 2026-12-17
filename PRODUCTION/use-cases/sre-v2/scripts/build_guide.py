@@ -66,6 +66,33 @@ def fill(text: str, errors: list, where: str) -> str:
     return re.sub(r"\[\[([A-Z0-9]+)\]\]", sub, text)
 
 
+def chrome():
+    for c in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "google-chrome", "chromium", "chromium-browser"):
+        if Path(c).exists() or subprocess.run(["which", c], capture_output=True).returncode == 0:
+            return c
+    return None
+
+
+def render_check(out: Path, per_page: list) -> list:
+    """Open every page in headless Chrome: each Mermaid block must render to a diagram, none to an error picture."""
+    c = chrome()
+    if not c:
+        print("render check skipped: no Chrome or Chromium found")
+        return []
+    errs = []
+    for slug, expected in per_page:
+        dom = subprocess.run([c, "--headless=new", "--disable-gpu", "--no-sandbox", "--virtual-time-budget=12000", "--dump-dom", f"file://{out}#{slug}"],
+                             capture_output=True, text=True).stdout
+        dom = re.sub(r"(?s)<script.*?</script>", "", dom)
+        good = len(re.findall(r'<svg[^>]*id="mermaid-[^"]*"[^>]*aria-roledescription="(?!error)', dom))
+        if "Syntax error in text" in dom or "Diagram could not be rendered" in dom:
+            errs.append(f"page {slug}: a diagram has a syntax error (see it in the browser)")
+        elif good != expected:
+            errs.append(f"page {slug}: {expected} diagrams in the source, {good} rendered")
+    print(f"render check: {len(per_page)} pages opened in headless Chrome" + (" with problems" if errs else ", all diagrams rendered"))
+    return errs
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--open", action="store_true")
@@ -133,6 +160,7 @@ def main() -> int:
     out = G / "dist" / "rootline-guide.html"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(doc)
+    errors += render_check(out, [(s, sum(1 for _ in re.finditer(r'class="mermaid"', ph))) for (s, _, _), ph in zip(PAGES, pages_html)])
     mer = sum(p.count('class="mermaid"') for p in pages_html)
     print(f"built {out.relative_to(ROOT)}  {len(doc) / 1e6:.1f} MB  pages={len(PAGES)}  diagrams={mer}  anchors={len(ids)}  links checked={len(links)}")
     for e in errors:

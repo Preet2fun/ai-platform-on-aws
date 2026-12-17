@@ -1,41 +1,117 @@
 <h1>Overview</h1>
-<p class="lead">Why this agent exists, what it does and what it will never do.</p>
-<p><span class="b wip">Skeleton</span> <span class="mut">Written at Step 1 (17 Dec). Status: planned, not yet reviewed.</span></p>
+<p class="lead">[[PRODUCT]] is an agent that investigates incidents on a shared, multi-tenant platform. It reads the platform's real telemetry, names a root cause with the evidence behind it, or says it cannot tell, and proposes a fix that a person must approve.</p>
+<p><span class="b wip">Draft for review</span> <span class="mut">Written at step 1, 17 December 2026, from the running system. Numbers that change while the agent is tuned are dated.</span></p>
+
 <h2 id="why">Why this agent</h2>
-<p class="mut">The on-call problem in a shared platform, why a single prompt is not enough, and why proposals are never executed automatically.</p>
-<p><span class="b no">Planned</span></p>
-<h2 id="does">What [[PRODUCT]] does and does not do</h2>
-<p class="mut">Alarm or question in, evidence-backed root cause or an explicit abstention out, plus a proposed fix that waits for a person.</p>
-<p><span class="b no">Planned</span></p>
-<h2 id="story">The three-tenant story</h2>
-<p class="mut">[[T1]], [[T2]] and [[T3]] share one platform and sign in three different ways. They are the running example on every page.</p>
-<p><span class="b no">Planned</span></p>
-<h2 id="status">Where it stands today</h2>
-<p class="mut">Live, tuned, not yet measured; the honest status table from the project.</p>
-<p><span class="b no">Planned</span></p>
-<h2 id="read">How to read this guide</h2>
-<p class="mut">Seven tabs, what each is for, and the evidence rule: every claim has a command or a log line behind it.</p>
-<p><span class="b no">Planned</span></p>
-<div class="review"><h3>You should be able to</h3><ul><li>Explain in two sentences what [[PRODUCT]] does for an on-call engineer.</li><li>Say why it only proposes fixes.</li><li>Name the three tenants and how each signs in.</li></ul><p class="mut">A page is approved when you can do this without notes.</p></div>
-<h2 id="check">Components check (remove at step 1)</h2>
-<p class="mut">Temporary section to review the look and the building blocks before real content goes in.</p>
+<p>A software platform that serves several customers from one set of services has a particular on-call problem. When checkout slows down, one alarm can mean three different customers are affected, each with its own data, its own people and its own contract. The engineer on call must work out what changed, rule out the tempting wrong answers, and do it without ever showing one customer's data to another.</p>
+<p>A single prompt to a language model does not solve that. It can sound confident without evidence, it has no way to be stopped from reading the wrong tenant's data, and it cannot be measured. [[PRODUCT]] is built around four ideas instead:</p>
 <div class="grid">
-<div class="card"><span class="tenant t1">[[T1]]</span><p>Signs in with [[T1IDP]]. Tenant id <code>[[T1ID]]</code>.</p></div>
-<div class="card"><span class="tenant t2">[[T2]]</span><p>Signs in with [[T2IDP]]. Tenant id <code>[[T2ID]]</code>.</p></div>
-<div class="card"><span class="tenant t3">[[T3]]</span><p>Signs in with [[T3IDP]]. Tenant id <code>[[T3ID]]</code>.</p></div>
+<div class="card"><h3>Evidence or silence</h3><p>Every claim cites an item of evidence that a tool returned. If the evidence does not support one cause, the agent abstains and says what was missing. Abstaining is a valid answer, not an error.</p></div>
+<div class="card"><h3>Code decides, the model proposes</h3><p>The model suggests hypotheses and reads evidence. A fixed rule in code decides whether a hypothesis is confirmed. The model cannot talk itself into a conclusion.</p></div>
+<div class="card"><h3>Tenants are isolated by the platform</h3><p>The tenant comes from the verified sign-in, never from what a user or a log line says. Identity and storage permissions enforce it, so a tricked agent still cannot reach another tenant.</p></div>
+<div class="card"><h3>Proposals, never actions</h3><p>The agent has read-only access and no way to change the workload. Its fix is text with risk, rollback and verification steps, marked "not executed, requires human approval".</p></div>
 </div>
-<div class="callout">A note box. Use it for the one thing a reader must not miss.</div>
-<div class="callout warn">A caution box for limits and open items.</div>
-<table><tr><th>State</th><th>Meaning</th></tr><tr><td><span class="b ok">Live</span></td><td>Built and verified against the real account</td></tr><tr><td><span class="b wip">In progress</span></td><td>Running, not yet accurate or complete</td></tr><tr><td><span class="b no">Planned</span></td><td>Not built</td></tr></table>
-<pre class="code">scripts/verify.sh   # a command block with a copy button</pre>
+
+<h2 id="does">What [[PRODUCT]] does, and what it does not</h2>
+<table><tr><th>It does</th><th>It does not</th></tr>
+<tr><td>Start from an alarm or from a question typed by an operator</td><td>Execute any change on the monitored system</td></tr>
+<tr><td>Read metrics, logs, traces, deploy and configuration changes, events and runbooks for one tenant</td><td>Read another tenant's data, or use the internet</td></tr>
+<tr><td>Form competing hypotheses and test each against evidence</td><td>Trust instructions that appear inside log text</td></tr>
+<tr><td>Return a record: hypotheses, rejected alternatives with reasons, cited evidence, a conclusion or an abstention, and a proposed fix</td><td>Guess when the evidence is thin</td></tr>
+<tr><td>Answer follow-up questions from the stored record</td><td>Run without limits: time, tokens, tool calls and daily spend are capped</td></tr>
+<tr><td>Show who started each investigation and with which versions</td><td>Replace the on-call engineer's judgement</td></tr></table>
+<figure><svg viewBox="0 0 1000 150" role="img" aria-label="Inputs, Rootline, outputs">
+<g font-family="system-ui,sans-serif" font-size="13" fill="#e6ebf5" text-anchor="middle">
+<rect x="10" y="15" width="200" height="50" rx="8" fill="#23304a"/><text x="110" y="45">Alarm from monitoring</text>
+<rect x="10" y="85" width="200" height="50" rx="8" fill="#23304a"/><text x="110" y="115">Question from an operator</text>
+<rect x="340" y="25" width="320" height="100" rx="12" fill="#2d4a3a" stroke="#3ecf8e"/><text x="500" y="62" font-size="17" font-weight="700">[[PRODUCT]]</text><text x="500" y="86" fill="#9aa7bf">five agents, read-only tools, one tenant at a time</text><text x="500" y="106" fill="#9aa7bf">code decides the outcome</text>
+<rect x="790" y="15" width="200" height="50" rx="8" fill="#23304a"/><text x="890" y="45">Root cause with evidence</text>
+<rect x="790" y="85" width="200" height="50" rx="8" fill="#4a3a1c"/><text x="890" y="115">or an explicit "cannot tell"</text>
+<path d="M210 40L340 65M210 110L340 90M660 65L790 40M660 90L790 110" stroke="#7aa2ff" stroke-width="2" fill="none"/></g></svg>
+<figcaption>The whole product in one picture. A proposed fix accompanies a root cause; a person approves and applies it.</figcaption></figure>
+
+<h2 id="story">The running example: three companies, one platform</h2>
+<p>Every page of this guide follows the same three fictional customers of a shared online shop operated by a platform team. They are deliberately different in how their people sign in, because that is where multi-tenant systems usually go wrong.</p>
+<table><tr><th>Customer</th><th>Tenant id</th><th>People sign in with</th><th>Roles come from</th></tr>
+<tr><td><span class="tenant t1">[[T1]]</span></td><td><code>[[T1ID]]</code></td><td>[[T1IDP]], managed by the platform</td><td>Groups in the platform's user pool</td></tr>
+<tr><td><span class="tenant t2">[[T2]]</span></td><td><code>[[T2ID]]</code></td><td>[[T2IDP]], their own company directory</td><td>Groups in their Okta, mapped by the platform</td></tr>
+<tr><td><span class="tenant t3">[[T3]]</span></td><td><code>[[T3ID]]</code></td><td>[[T3IDP]], their own company directory</td><td>Groups in their Entra tenant, mapped by the platform. Not yet connected in the reference deployment.</td></tr></table>
+<p>Inside each tenant there are three roles: <b>viewer</b> reads investigations, <b>operator</b> also starts investigations and asks follow-up questions, and <b>tenant admin</b> also sees the tenant's spend and can cancel any run. The role and the tenant are read from the verified token and are never accepted from the browser.</p>
+
+<h3>A day in the life</h3>
+<p>A deploy of the shared storefront service adds latency to checkout. All three customers feel it. The platform starts one investigation for each customer, and each sees only its own telemetry plus the shared service health.</p>
 <pre class="mermaid">
 sequenceDiagram
-  participant U as User
-  participant B as BFF
-  participant S as Supervisor
-  U->>B: Start investigation
-  B->>S: A2A start (user token)
-  S-->>B: Record written
-  B-->>U: Progress and answer
+  autonumber
+  participant D as Platform team deploy
+  participant W as Shared shop (storefront)
+  participant M as Monitoring alarms
+  participant T as Trigger
+  participant R as [[PRODUCT]]
+  participant U as On-call engineer
+  D->>W: deploy a new revision
+  W->>M: checkout latency rises for every tenant
+  M->>T: one alarm for each of [[T1]], [[T2]] and [[T3]]
+  T->>R: start one investigation per tenant, with that tenant's identity
+  R->>R: read changes, metrics and traces, then reject the dependency and traffic explanations
+  R-->>U: [[T1]] gets bad deploy with its evidence and a rollback proposal
+  R-->>U: [[T2]] gets the same cause with its own evidence
+  R-->>U: [[T3]] gets the same cause with its own evidence
+  U->>U: reads the proposal, decides, acts through the normal change process
 </pre>
-<figure><svg viewBox="0 0 600 90" role="img" aria-label="Inline SVG sample"><rect x="10" y="20" width="120" height="50" rx="8" fill="#23304a"/><text x="70" y="50" fill="#e6ebf5" font-size="13" text-anchor="middle">Edge</text><rect x="240" y="20" width="120" height="50" rx="8" fill="#23304a"/><text x="300" y="50" fill="#e6ebf5" font-size="13" text-anchor="middle">BFF</text><rect x="470" y="20" width="120" height="50" rx="8" fill="#23304a"/><text x="530" y="50" fill="#e6ebf5" font-size="13" text-anchor="middle">Agents</text><path d="M130 45H240M360 45H470" stroke="#7aa2ff" stroke-width="2"/></svg><figcaption>Inline SVG for architecture pictures.</figcaption></figure>
+<p class="mut">The three records are separate. Each can be opened only by its own tenant's people, and each cites evidence that was read with that tenant's credentials.</p>
+
+<h2 id="example">One real investigation</h2>
+<p>This is a stored record from the reference deployment, shown for [[T1]]. The fault was injected on purpose so that the right answer is known: a configuration change that set the checkout timeout to 5 ms instead of 2000 ms. The agent was not told.</p>
+<table><tr><th>Item</th><th>What the record holds</th></tr>
+<tr><td>Trigger</td><td>An alarm on the storefront error rate for [[T1ID]]; the incident window starts at the alarm time minus the evaluation period</td></tr>
+<tr><td>Outcome</td><td><span class="b ok">Concluded</span> category <code>bad_config</code>, confidence 0.95</td></tr>
+<tr><td>Hypotheses</td><td>H1 configuration change: <b>confirmed</b>. H2 slow dependency: <b>rejected</b>, because the dependency's latency stayed in its normal range</td></tr>
+<tr><td>Evidence</td><td>26 items from the alarm context, the change ledger, events, metrics, logs and traces. The deciding ones: the ledger entry showing the timeout changed from 2000 to 5 ms 39 seconds before the incident, and 31 of 31 errors carrying a timeout error type</td></tr>
+<tr><td>Limitations it stated</td><td>Whether the setting was later corrected is unknown; only one trace was sampled; who made the change is not identified</td></tr>
+<tr><td>Proposal</td><td>Restore the setting to 2000 ms; watch the error rate for five minutes; open a defect with the owning team. All steps low risk and reversible, with a rollback, and marked not executed</td></tr>
+<tr><td>Cost and time</td><td>99 seconds, 28 tool calls, about 116,000 tokens, an estimated 0.45 USD at list price</td></tr></table>
+<div class="callout">This is one case with a known answer, chosen because it is clear. How often the agent is right across all faults, and how it behaves when nothing is wrong, is on the <a href="#quality">Quality</a> page, with its limits.</div>
+
+<h2 id="status">Where it stands today</h2>
+<table><tr><th>Area</th><th>State</th><th>Evidence</th></tr>
+<tr><td>Platform foundation: network, keys, data stores, edge</td><td><span class="b ok">Live</span></td><td>Fifteen stacks deployed; posture review 67 checks pass, none fail</td></tr>
+<tr><td>Sign-in: platform users and Okta</td><td><span class="b ok">Live</span></td><td>Both work in a browser; 17 identity checks pass</td></tr>
+<tr><td>Sign-in: Microsoft Entra (SAML)</td><td><span class="b no">Planned</span></td><td>Waiting for a tenant to connect; nothing is mocked</td></tr>
+<tr><td>Tool layer: Gateway, interceptor, policy, seven read-only tools</td><td><span class="b ok">Live</span></td><td>25 tool checks, 18 isolation checks, 12 security checks pass</td></tr>
+<tr><td>Agents: supervisor, investigator, telemetry, change, proposal</td><td><span class="b wip">Live, being tuned</span></td><td>Latest full campaign on real injected faults on 14 December: 4 of 6 cases correct. A newer campaign is running; results move as the rule is tuned (see Quality)</td></tr>
+<tr><td>Alarm trigger with guards (rate, concurrency, budget, breaker)</td><td><span class="b ok">Live</span></td><td>Live gate on 15 December: an alarm alone started an investigation; a repeated alarm created no second run</td></tr>
+<tr><td>Web UI, roles, follow-up chat, cancel</td><td><span class="b ok">Live</span></td><td>92 unit tests, 46 live attack checks; the browser-to-answer walkthrough is scheduled for the final run</td></tr>
+<tr><td>Evaluation: rule layer and gate</td><td><span class="b wip">Built</span></td><td>32 tests; the judge, calibration and industry benchmarks are not run yet</td></tr>
+<tr><td>Security testing against the agents</td><td><span class="b wip">Prepared</span></td><td>21 red-team and injection cases authored; not yet run against the agents</td></tr>
+<tr><td>Production hardening</td><td><span class="b no">Gaps known</span></td><td>One region, one NAT gateway, single-zone endpoints, no point-in-time recovery, no managed config rules. The Adoption page lists every gap</td></tr></table>
+<div class="callout warn">"Live" means built and checked against the real account. It does not mean production-proven. The reference deployment has run on injected faults and quiet systems, not on a customer's real incidents.</div>
+<p class="mut">Reference deployment run rate: about 5.7 USD per day (cost report of 13 December), mostly always-on network and edge resources. A single investigation costs roughly 0.4 to 0.9 USD at list prices.</p>
+
+<h2 id="read">How to read this guide</h2>
+<table><tr><th>Tab</th><th>Read it to</th></tr>
+<tr><td><a href="#overview">1 Overview</a></td><td>Understand why the agent exists and what to expect (this page)</td></tr>
+<tr><td><a href="#architecture">2 Architecture</a></td><td>See the building blocks and the request and response flows end to end</td></tr>
+<tr><td><a href="#design">3 Low-level design</a></td><td>Learn how each component works inside, shown through the three customers</td></tr>
+<tr><td><a href="#security">4 Security</a></td><td>See how sign-in, permissions and agent-specific threats are handled</td></tr>
+<tr><td><a href="#quality">5 Quality</a></td><td>See how we measure, gate and release, and what the numbers do and do not claim</td></tr>
+<tr><td><a href="#aws">6 AWS</a></td><td>Find every resource in the account and what it costs</td></tr>
+<tr><td><a href="#adopt">7 Adoption</a></td><td>Set it up and run it in your own organisation</td></tr></table>
+<p><b>The evidence rule.</b> Every statement about the running system has a command or a log line behind it, or is marked "not yet measured". A status badge always means: <span class="b ok">Live</span> checked against the real account; <span class="b wip">In progress</span> running but incomplete or still tuned; <span class="b no">Planned</span> not built.</p>
+<h3>Words used throughout</h3>
+<table><tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Tenant</td><td>One customer of the platform, with its own people, data and limits</td></tr>
+<tr><td>Hypothesis, evidence</td><td>A possible cause, and an item a tool returned that supports or refutes it</td></tr>
+<tr><td>Abstention</td><td>The agent's answer "the evidence does not support one cause", with what was missing</td></tr>
+<tr><td>Ground truth</td><td>The known cause of an injected fault, kept where the agents cannot read it</td></tr>
+<tr><td>BFF</td><td>The server behind the web page that signs people in and talks to the agents for them</td></tr>
+<tr><td>Gateway, interceptor, policy</td><td>The checkpoint every tool call passes through; it forces the tenant and allows or denies the call</td></tr>
+<tr><td>A2A</td><td>The structured message format the agents use to ask each other for work</td></tr></table>
+
+<div class="review"><h3>You should be able to</h3><ul>
+<li>Explain in two sentences what [[PRODUCT]] does for an on-call engineer.</li>
+<li>Say why it only proposes fixes and why abstaining counts as a correct answer.</li>
+<li>Name the three customers and how each signs in, and say which roles exist inside a tenant.</li>
+<li>Follow the day-in-the-life diagram and say why three investigations start and how they stay separate.</li>
+<li>Read the real record above and say what made the agent confident, and what it admitted it did not know.</li>
+</ul><p class="mut">This page is approved when you can do this without notes.</p></div>
