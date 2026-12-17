@@ -14,7 +14,7 @@
   <h1>Layer 7 — IAM Least Privilege</h1>
   <div class="sub">A role-by-role audit of every identity in the platform — what each can do, and where the permissions are tighter or broader than they need to be.</div>
   <div class="meta">
-    <span><b>Account:</b> 001961766007</span>
+    <span><b>Account:</b> <account-id></span>
     <span><b>Region:</b> us-east-1</span>
     <span><b>Roles audited:</b> 9</span>
     <span><b>AdministratorAccess:</b> 0 (none)</span>
@@ -92,7 +92,7 @@ WorkloadToken         bedrock-agentcore:GetWorkloadAccessToken*    on workload-i
 <h3>3.2 <code>bedrock-invoke</code> — model access (agents that call Claude)</h3>
 <pre><code>InvokeClaude   bedrock:InvokeModel, InvokeModelWithResponseStream
    on  arn:aws:bedrock:*::foundation-model/anthropic.claude-*          ✅ scoped to Claude models only
-       arn:aws:bedrock:us-east-1:001961766007:inference-profile/*claude*  ✅ scoped to claude profiles</code></pre>
+       arn:aws:bedrock:us-east-1:<account-id>:inference-profile/*claude*  ✅ scoped to claude profiles</code></pre>
 <p>Good: agents can invoke only Claude models, not arbitrary Bedrock models. (The <code>*</code> in
 the region position of the foundation-model ARN is normal — foundation-model ARNs are region-agnostic.)</p>
 
@@ -216,7 +216,7 @@ memory delete/update). <b>F7-E</b> is unavoidable and needs no action.</p>
 
 <footer class="doc">
   SRE Agentic Platform · Security Review · Layer 7 of 10 · Evidence captured live from account
-  001961766007 (us-east-1). Dev environment, synthetic data.
+  <account-id> (us-east-1). Dev environment, synthetic data.
 </footer>
 
 </div>

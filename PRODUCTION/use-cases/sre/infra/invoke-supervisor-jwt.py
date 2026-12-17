@@ -32,7 +32,7 @@ TOKEN_ENDPOINT = os.getenv(
 )
 SUPERVISOR_ARN = os.getenv(
     "SUPERVISOR_ARN",
-    "arn:aws:bedrock-agentcore:us-east-1:001961766007:runtime/sre_agentic_dev_supervisor-dSf6vD9ngf",
+    "arn:aws:bedrock-agentcore:us-east-1:<account-id>:runtime/sre_agentic_dev_supervisor-dSf6vD9ngf",
 )
 SCOPE = os.getenv("SCOPE", "sre-api/invoke")
 

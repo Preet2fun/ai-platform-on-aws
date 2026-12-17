@@ -30,7 +30,7 @@ Every script prints the account, region and profile first, reads `AWS_PROFILE` (
 | `campaign_report.py` | Authoritative report from the ground-truth manifests and alarm history |
 | `e2e_investigations.py` | Inject, wait for the alarm and the investigation, score the record |
 ## Live verification (real AWS, read or throwaway writes)
-`verify_identity_live.py`, `verify_tools_live.py`, `verify_tool_security_live.py`, `verify_iam_isolation.py`, `verify_agents_live.py`, `verify_trigger_live.py`, `verify_r32_live.py` (symptom gate), `attack_ui_live.py` (46 checks against the UI front door), `ui_gate_report.py` (scores stored investigation records).
+`verify_identity_live.py`, `verify_tools_live.py`, `verify_tool_security_live.py`, `verify_iam_isolation.py`, `verify_agents_live.py`, `verify_trigger_live.py`, `verify_r32_live.py` (symptom gate), `attack_ui_live.py` (46 checks against the UI front door; set `UI_HOST` or pass `--host`), `ui_gate_report.py` (scores stored investigation records).
 ## Repository and release checks
 | Script | What it does |
 |---|---|

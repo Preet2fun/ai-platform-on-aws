@@ -14,7 +14,7 @@
   <h1>Layer 4 — Tool Access Control (Gateway)</h1>
   <div class="sub">How agents reach tools through a single, policy-enforced choke point — JWT inbound, least-privilege IAM outbound.</div>
   <div class="meta">
-    <span><b>Account:</b> 001961766007</span>
+    <span><b>Account:</b> <account-id></span>
     <span><b>Region:</b> us-east-1</span>
     <span><b>Gateway:</b> sreagenticdevgw (MCP)</span>
     <span><b>Inbound:</b> CUSTOM_JWT · <b>Outbound:</b> GATEWAY_IAM_ROLE</span>
@@ -100,7 +100,7 @@ client (used by the specialists to reach the gateway):</p>
 <pre><code>// gateway authorizer (verified live)
 authorizerType: CUSTOM_JWT
 customJWTAuthorizer:
-  discoveryUrl: https://cognito-idp.us-east-1.amazonaws.com/us-east-1_wWlzIHoRM/.well-known/openid-configuration
+  discoveryUrl: https://cognito-idp.us-east-1.amazonaws.com/us-east-1_XXXXXXXXX/.well-known/openid-configuration
   allowedClients:
     - 66f0eb5m3ri4ad02d6hjjd37db   # acme-retail
     - 5cnjgnqi4o2avg62egtu6be4tt   # globex-fintech
@@ -114,7 +114,7 @@ and that role is scoped to <b>exactly one action on exactly one function</b> —
   "Sid": "InvokeToolsLambda",
   "Effect": "Allow",
   "Action": "lambda:InvokeFunction",
-  "Resource": "arn:aws:lambda:us-east-1:001961766007:function:sre-agentic-dev-tools"
+  "Resource": "arn:aws:lambda:us-east-1:<account-id>:function:sre-agentic-dev-tools"
 }</code></pre>
 <div class="callout good">
   <span class="label">The deliberate contrast — no AdministratorAccess</span>
@@ -322,7 +322,7 @@ RESPONSE
 <pre><code>name:        sreagenticdevgw
 protocol:    MCP
 authType:    CUSTOM_JWT   (3 allowed clients: acme, globex, gateway-caller)
-role:        arn:aws:iam::001961766007:role/sre-agentic-dev-gateway-role
+role:        arn:aws:iam::<account-id>:role/sre-agentic-dev-gateway-role
 url:         https://sreagenticdevgw-xgroozgkst.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp
 targets:     sretools (READY), ticketing (READY)</code></pre>
 
@@ -332,7 +332,7 @@ inline policies:           invoke-tools-lambda, ticketing-apikey-outbound
 
 invoke-tools-lambda:
   Action:   lambda:InvokeFunction
-  Resource: arn:aws:lambda:us-east-1:001961766007:function:sre-agentic-dev-tools   # exactly ONE function</code></pre>
+  Resource: arn:aws:lambda:us-east-1:<account-id>:function:sre-agentic-dev-tools   # exactly ONE function</code></pre>
 
 <h4>Tools Lambda — also minimal (verified)</h4>
 <pre><code>runtime:  python3.12 (arm64)
@@ -440,7 +440,7 @@ aws iam list-attached-role-policies --role-name sre-agentic-dev-tools-lambda-rol
 
 <footer class="doc">
   SRE Agentic Platform · Security Review · Layer 4 of 10 · Evidence captured live from account
-  001961766007 (us-east-1). Dev environment, synthetic data.
+  <account-id> (us-east-1). Dev environment, synthetic data.
 </footer>
 
 </div>

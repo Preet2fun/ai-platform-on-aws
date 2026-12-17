@@ -20,7 +20,7 @@
 | Re-ranker | **Cohere Rerank** (Bedrock) — *Phase 2* | Managed cross-encoder; no infra. |
 | IaC | **Raw CloudFormation (YAML)**, nested stacks | Per your choice. |
 | Query compute | **AWS Lambda** (see §6 pros/cons) | Cheap, scale-to-zero, fits 20 users. |
-| Region / account | `us-east-1`, same account `001961766007` | Reuse account-level services; app resources new. |
+| Region / account | `us-east-1`, same account `<account-id>` | Reuse account-level services; app resources new. |
 | CI/CD | **GitHub → GitHub Actions → CloudFormation** | Per your toolchain. |
 | Eval | **RAGAS + Bedrock evaluation + CloudWatch** | Offline gate + online monitoring. |
 | **Offline v1** | **Text + PDF only** | Video/Transcribe deferred to a later phase. |
@@ -210,7 +210,7 @@ the same, so switching compute later is low-friction.
 
 ---
 
-## 7. Reuse vs. new (account `001961766007`)
+## 7. Reuse vs. new (account `<account-id>`)
 
 **Reuse (account-level only):** Bedrock model access (Claude/Titan/Cohere enabled),
 CloudTrail (org trail), KMS/Config/GuardDuty account settings.

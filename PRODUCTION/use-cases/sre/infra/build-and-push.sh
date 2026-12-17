@@ -3,7 +3,7 @@
 # Run from PRODUCTION/use-cases/sre with Docker running and ECR login done.
 set -euo pipefail
 
-ACCOUNT=001961766007
+ACCOUNT=<account-id>
 REGION=us-east-1
 REGISTRY="${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com"
 TAG="${TAG:-v1}"

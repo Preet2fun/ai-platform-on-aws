@@ -8,7 +8,7 @@
 #   ./deploy.sh <env>            # e.g. dev   (default: dev)
 #   AWS_PROFILE=agentcore AWS_REGION=us-east-1 ./deploy.sh dev
 #
-# Prereqs: awscli v2, credentials for account 001961766007, jq.
+# Prereqs: awscli v2, credentials for account <account-id>, jq.
 
 set -euo pipefail
 

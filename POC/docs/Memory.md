@@ -1,7 +1,7 @@
-# Memory Architecture — Motadata MSP AI Assistant
+# Memory Architecture — MSP AI Assistant
 
 > **Component:** Memory (first of the AI-platform component deep-dives)
-> **Source of truth:** Live discovery of AWS account `001961766007`, region `us-east-1`
+> **Source of truth:** Live discovery of AWS account `<account-id>`, region `us-east-1`
 > (14 AgentCore Memory resources inspected via the control plane).
 > **Reference standard:** Amazon Bedrock AgentCore Memory documentation + AWS Agentic AI
 > best practices.

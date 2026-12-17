@@ -2,7 +2,7 @@
 
 > **Purpose:** a single **fixed** list asked **identically** in the Phase-1 and Phase-2 online
 > runs so the online A/B is fair (same inputs, only the query-time flags differ). Ask these in
-> the deployed UI (`https://d1s8aphl5ns4nb.cloudfront.net`), in order, once per phase.
+> the deployed UI (`https://<distribution>.cloudfront.net`), in order, once per phase.
 >
 > **This is the actual set run in Phase-1** (`phase1-final-online`, 2026-09-28). Phase-2 must
 > reuse **exactly these 13** for a fair comparison.

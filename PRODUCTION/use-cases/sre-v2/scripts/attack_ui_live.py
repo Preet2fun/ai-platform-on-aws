@@ -6,6 +6,7 @@ For the authenticated checks sign in with a browser, then copy the value of the 
 and the csrf_token from GET /api/session. --destroy also signs the session out at the end (logout replay test).
 The checks never start an investigation: every state-changing request is built to be refused. Exit code 1 when any check fails."""
 import argparse
+import os
 import http.client
 import json
 import re
@@ -198,12 +199,14 @@ def authenticated(c: Client, role: str, destroy: bool):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="dhun11wzmiz4s.cloudfront.net")
+    ap.add_argument("--host", default=os.environ.get("UI_HOST"), help="UI domain, for example d1234abcd.cloudfront.net (or set UI_HOST)")
     ap.add_argument("--session-cookie")
     ap.add_argument("--csrf")
     ap.add_argument("--role", default="operator", choices=["viewer", "operator", "tenant-admin"])
     ap.add_argument("--destroy", action="store_true")
     a = ap.parse_args()
+    if not a.host:
+        sys.exit("set --host or UI_HOST to the UI domain: aws cloudformation list-exports --query \"Exports[?Name=='sre2-dev-UiDomain'].Value\" --output text")
     c = Client(a.host, a.session_cookie, a.csrf)
     unauthenticated(Client(a.host))
     if a.session_cookie:

@@ -12,7 +12,7 @@
 18 docs / 30 chunks / 17 services / 0% empty · 0% null-embedding (see `README.md`).
 
 ## A.1 — Upload → S3 raw
-Uploaded to `s3://cshub-dev-raw-001961766007/docs/aws-security-reference-architecture-v4.pdf`
+Uploaded to `s3://cshub-dev-raw-<account-id>/docs/aws-security-reference-architecture-v4.pdf`
 (1,607,128 bytes). The `Object Created` event is what drives everything downstream.
 
 > **Real gotcha observed:** the first uploads used the same destination key
@@ -30,7 +30,7 @@ S3 `Object Created` → EventBridge rule `cshub-dev-ingest-on-upload` → `Start
 - Path taken: **native `pypdf`** (the PDF has an embedded text layer; Textract fallback not
   needed — it only triggers when extracted text < 100 chars).
 - **~246,929 characters** extracted → written to
-  `s3://cshub-dev-processed-001961766007/text/docs/aws-security-reference-architecture-v4.pdf.txt`.
+  `s3://cshub-dev-processed-<account-id>/text/docs/aws-security-reference-architecture-v4.pdf.txt`.
 
 ## A.4 — Step 2: Clean
 Normalized whitespace / de-hyphenation while preserving paragraph structure → `clean/…txt`.
@@ -100,7 +100,7 @@ re-tagged with the **FI-3** per-chunk service classifier.
 
 ### A.11.1 — 11 new PDFs (auto-ingested)
 11 encryption/data-protection/EKS/RDS PDFs were uploaded to
-`s3://cshub-dev-raw-001961766007/docs/`. Each upload's `Object Created` event **auto-fired** the
+`s3://cshub-dev-raw-<account-id>/docs/`. Each upload's `Object Created` event **auto-fired** the
 same EventBridge → Step Functions pipeline (no manual invoke) — **11 executions, all SUCCEEDED**.
 Corpus went **19 → 30 docs**, **337 → 534 chunks**, services_covered **17**, null-embedding **0.0**.
 
@@ -115,7 +115,7 @@ no duplicates. Corpus stayed exactly **30 docs / 534 chunks** after all 19 re-ra
 
 ### A.11.3 — FI-3 proof (per-chunk service tags)
 Verified from the chunk handler's own JSONL output in the processed bucket
-(`s3://cshub-dev-processed-001961766007/chunks/docs/<key>.jsonl`) — this is FI-3's ground truth
+(`s3://cshub-dev-processed-<account-id>/chunks/docs/<key>.jsonl`) — this is FI-3's ground truth
 *before* the DB upsert, and the DB (in-VPC, not reachable from the workstation) receives the same
 metadata:
 

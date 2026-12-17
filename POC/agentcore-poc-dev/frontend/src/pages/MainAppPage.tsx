@@ -334,10 +334,10 @@ function MainAppPage() {
       content={
         <SpaceBetween size="l">
           <Header
-            description="Agentic root cause analysis for observability — Powered by Comprinno Technologies"
+            description="Agentic root cause analysis for observability"
             variant="h1"
           >
-            Motadata AI-Powered RCA Agent
+            AI-Powered RCA Agent
           </Header>
 
           <Container>

@@ -1,6 +1,6 @@
-# Motadata MSP AI Assistant — End-to-End Request/Response Flow
+# MSP AI Assistant — End-to-End Request/Response Flow
 
-> Based on live discovery of AWS account `001961766007`, region `us-east-1`.
+> Based on live discovery of AWS account `<account-id>`, region `us-east-1`.
 > Diagrams are Mermaid — they render in GitHub, VS Code (with a Mermaid extension),
 > and most Markdown viewers.
 

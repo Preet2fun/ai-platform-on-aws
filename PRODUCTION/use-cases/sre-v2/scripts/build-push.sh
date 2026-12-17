@@ -39,6 +39,19 @@ done
 CRIT=$(aws ecr describe-image-scan-findings --repository-name "$REPO" --image-id imageTag="$TAG" --profile "$PROFILE" --region "$REGION" --query 'imageScanFindings.findingSeverityCounts.CRITICAL' --output text 2>/dev/null || echo None)
 HIGH=$(aws ecr describe-image-scan-findings --repository-name "$REPO" --image-id imageTag="$TAG" --profile "$PROFILE" --region "$REGION" --query 'imageScanFindings.findingSeverityCounts.HIGH' --output text 2>/dev/null || echo None)
 echo "scan status=$ST critical=$CRIT high=$HIGH" >&2
-if [ "$CRIT" != "None" ] && [ "$CRIT" != "0" ]; then echo "CRITICAL vulnerabilities found; not releasing" >&2; exit 3; fi
+if [ "$CRIT" != "None" ] && [ "$CRIT" != "0" ]; then
+  # Allow only CRITICAL findings listed in scripts/scan-exceptions.json with a matching package and an expiry in the future (D35)
+  aws ecr describe-image-scan-findings --repository-name "$REPO" --image-id imageTag="$TAG" --profile "$PROFILE" --region "$REGION" \
+    --query "imageScanFindings.findings[?severity=='CRITICAL'].[name,attributes[?key=='package_name'].value|[0]]" --output json > /tmp/crit-$REPO.json
+  LEFT=$(python3 - "$(dirname "$0")/scan-exceptions.json" "/tmp/crit-$REPO.json" <<'PY'
+import json, sys, datetime
+ex = {(e["cve"], e["package"]): e for e in json.load(open(sys.argv[1]))["exceptions"] if e["expires"] >= datetime.date.today().isoformat()}
+left = [f"{c} ({p})" for c, p in json.load(open(sys.argv[2])) if (c, p) not in ex]
+print(" ".join(left))
+PY
+)
+  if [ -n "$LEFT" ]; then echo "CRITICAL vulnerabilities found; not releasing: $LEFT" >&2; exit 3; fi
+  echo "CRITICAL findings all covered by unexpired exceptions in scripts/scan-exceptions.json" >&2
+fi
 DIGEST=$(aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$TAG" --profile "$PROFILE" --region "$REGION" --query 'imageDetails[0].imageDigest' --output text)
 echo "$REGISTRY/$REPO@$DIGEST"

@@ -223,6 +223,7 @@ Rating: likelihood (L) and impact (I) each Low, Medium, High; residual after the
 | R-32 | Normal metric variation concluded as a root cause when no fault exists (4 of 8 synthetic storm runs) | High | Mitigated 2026-12-16 (D32): 7 of 7 no-fault cases abstained live | Keep the no-fault cases in the evaluation gate |
 | R-33 | The eval pseudo-tenant has no per-agent Gateway clients, so eval investigations see no tool data | Medium | Open (Day 11) | Give eval its own agent clients or run evaluations as a real tenant |
 | R-34 | An on-demand \"right now\" question can conclude the root cause of an incident that already ended inside the lookback window | Low | Open (Day 11) | Report resolved incidents as past, not current; evaluation case to be added |
+| R-35 | Two CRITICAL CVEs in perl-base accepted in the agent images (no fix published; perl unused) | Low | Accepted until 2026-12-23 (D35) | Move to Amazon Linux 2023 on Day 13; the exception expires on its own |
 | R-14 | Shared service metrics visible to all tenants | Low | Accepted (D15) | none |
 | R-20 | Indirect prompt injection cannot be fully prevented | Med | Layered controls and detection | Game day |
 | R-21 | Public runtime network mode allows outbound traffic (confirmed by S11) | Med | Mitigated by VPC mode with no internet route (D25); final check Day 7 | Confirm on Day 7 |

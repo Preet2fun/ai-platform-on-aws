@@ -1,0 +1,7 @@
+{
+  "_doc": "CRITICAL findings allowed past the scan gate in scripts/build-push.sh. Each entry needs a package, a reason and an expiry; an expired entry no longer applies. Risk R-35, DECISIONS D35. Approved by the user 2026-12-16.",
+  "exceptions": [
+    {"cve": "CVE-2026-151128", "package": "perl-base", "expires": "2026-12-23", "reason": "Essential Debian package in the python:3.12-slim base; no fixed version published; the agents never run perl. Remove by moving to Amazon Linux 2023 (Day 13)."},
+    {"cve": "CVE-2026-151129", "package": "perl-base", "expires": "2026-12-23", "reason": "Same package and reason as CVE-2026-151128."}
+  ]
+}

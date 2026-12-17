@@ -1,6 +1,6 @@
 # Ingestion Quality Report — demo run
 
-> **System:** Cloud Security Knowledge Hub · account `001961766007` · `us-east-1`
+> **System:** Cloud Security Knowledge Hub · account `<account-id>` · `us-east-1`
 > **Run date:** 2026-09-23 · **Trigger:** uploaded 2 new docs to the raw bucket
 > **What this shows:** the ingestion-quality eval + continuous monitoring in action — per-doc
 > quality metrics from the Manifest step, the corpus-wide snapshot, and the live CloudWatch
@@ -125,10 +125,10 @@ Latest CloudWatch datapoints (matching the manifests): `corpus_docs=18`, `corpus
 
 ```bash
 # upload a doc → triggers ingestion → Manifest computes quality + emits CSHub/Ingestion
-aws s3 cp mydoc.md s3://cshub-dev-raw-001961766007/docs/mydoc.md
+aws s3 cp mydoc.md s3://cshub-dev-raw-<account-id>/docs/mydoc.md
 
 # read the per-doc quality
-aws s3 cp s3://cshub-dev-artifacts-001961766007/manifests/docs/mydoc.md.json -
+aws s3 cp s3://cshub-dev-artifacts-<account-id>/manifests/docs/mydoc.md.json -
 
 # check live metrics
 aws cloudwatch list-metrics --namespace CSHub/Ingestion

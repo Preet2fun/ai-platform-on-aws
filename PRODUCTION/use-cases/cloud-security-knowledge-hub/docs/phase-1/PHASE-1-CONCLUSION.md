@@ -3,7 +3,7 @@
 > The end-to-end Phase-1 run of the Cloud Security Knowledge Hub: a baseline RAG system
 > (dense retrieval → Claude generation with citations → guardrails) taken through **live
 > ingestion, offline evaluation, live online testing, and observability**, with every stage
-> documented against real AWS evidence. Account `001961766007` · `us-east-1` · tag
+> documented against real AWS evidence. Account `<account-id>` · `us-east-1` · tag
 > `usecase=rag-prod`. Canonical baseline run: 2026-09-28 (`phase1-final`, 30 docs / 534 chunks).
 
 ## 1. What Phase 1 set out to prove

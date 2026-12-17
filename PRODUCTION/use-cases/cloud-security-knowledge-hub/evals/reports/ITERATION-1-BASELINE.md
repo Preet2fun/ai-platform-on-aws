@@ -1,6 +1,6 @@
 # Phase-1 Baseline Evaluation Report (Advanced RAG OFF) — canonical
 
-> **System:** Cloud Security Knowledge Hub (production RAG) · account `001961766007` · `us-east-1`
+> **System:** Cloud Security Knowledge Hub (production RAG) · account `<account-id>` · `us-east-1`
 > **Run date:** 2026-09-28 · **Config:** `phase1-final` (all advanced-RAG flags OFF)
 > **Purpose:** the single reference point for the Phase-2 (advanced RAG) comparison.
 >

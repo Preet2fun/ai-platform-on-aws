@@ -1,7 +1,7 @@
 # POC — Proof of Concept (as-deployed)
 
 This folder holds **everything currently deployed and explored in AWS account
-`001961766007` (us-east-1)** — the Motadata MSP SRE/SOC assistant as it exists today.
+`<account-id>` (us-east-1)** — the MSP SRE/SOC assistant as it exists today.
 
 Its purpose is to **learn from the current implementation and identify what is missing**
 versus AgentCore + AWS best practices. It is the *baseline*, not the target.

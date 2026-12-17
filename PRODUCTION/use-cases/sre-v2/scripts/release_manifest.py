@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ENV = os.environ.get("SRE2_ENV", "dev")
 S = boto3.Session(profile_name=os.environ.get("AWS_PROFILE", "agentcore"), region_name=os.environ.get("AWS_REGION", "us-east-1"))
 cf = S.client("cloudformation")
+KNOWN_TEMPLATE_DIFF = {"data": "the default of AdminPrincipalArn was replaced by a placeholder before publishing; the deployed template keeps the old default until the next real change to this stack"}
 
 
 def git(*a):
@@ -77,7 +78,10 @@ def main():
             entry["deployed_template_sha256"] = hashlib.sha256(dep.encode()).hexdigest()
             entry["template_in_sync"] = entry["local_template_sha256"] == entry["deployed_template_sha256"]
             if not entry["template_in_sync"]:
-                problems.append(f"{short}: deployed template differs from infra/{short}.yaml")
+                if short in KNOWN_TEMPLATE_DIFF:       # a text-only difference that CloudFormation refuses to deploy ("No updates are to be performed")
+                    entry["note"] = KNOWN_TEMPLATE_DIFF[short]
+                else:
+                    problems.append(f"{short}: deployed template differs from infra/{short}.yaml")
         else:
             entry["template_in_sync"] = None
         params = {}

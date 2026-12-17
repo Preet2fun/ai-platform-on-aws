@@ -2,7 +2,7 @@
 
 > The Phase-2 run measured advanced RAG against the canonical Phase-1 baseline on the full
 > **30-doc / 534-chunk** corpus and **61-pair** golden set, every record scored by Bedrock
-> LLM-judge against **real retrieved context** (FI-6 trace spans, 61/61). Account `001961766007`
+> LLM-judge against **real retrieved context** (FI-6 trace spans, 61/61). Account `<account-id>`
 > · `us-east-1` · tag `usecase=rag-prod`.
 >
 > **Headline:** the all-on configuration was a **net negative**; a **reduced config — hybrid +

@@ -1,5 +1,5 @@
 """
-Three-Tier VPC Construct — exact CDK port of the Comprinno Terraform VPC module
+Three-Tier VPC Construct — exact CDK port of the reference Terraform VPC module
 ===============================================================================
 This construct reproduces `VPC-CODE-MODULE/modules/vpc/vpc.tf` resource-for-resource
 using low-level CloudFormation (Cfn*) constructs, so the deployed topology is an

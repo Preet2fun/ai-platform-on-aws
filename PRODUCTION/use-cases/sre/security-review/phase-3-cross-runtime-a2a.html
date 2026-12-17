@@ -14,7 +14,7 @@
   <h1>Layer 3 — Cross-runtime Authentication (A2A)</h1>
   <div class="sub">How one agent runtime authenticates to another — supervisor → investigator → specialists — without trusting the network.</div>
   <div class="meta">
-    <span><b>Account:</b> 001961766007</span>
+    <span><b>Account:</b> <account-id></span>
     <span><b>Region:</b> us-east-1</span>
     <span><b>Mechanism:</b> SigV4 (IAM) via <code>InvokeAgentRuntime</code></span>
     <span><b>Per-agent roles:</b> 6 isolated</span>
@@ -109,8 +109,8 @@ ensures only the AgentCore service (not an arbitrary principal) can assume these
   "Principal": { "Service": "bedrock-agentcore.amazonaws.com" },
   "Action": "sts:AssumeRole",
   "Condition": {
-    "StringEquals": { "aws:SourceAccount": "001961766007" },
-    "ArnLike":      { "aws:SourceArn": "arn:aws:bedrock-agentcore:us-east-1:001961766007:*" }
+    "StringEquals": { "aws:SourceAccount": "<account-id>" },
+    "ArnLike":      { "aws:SourceArn": "arn:aws:bedrock-agentcore:us-east-1:<account-id>:*" }
   }
 }</code></pre>
 
@@ -123,8 +123,8 @@ grant this via one managed policy, <b>scoped to our project's runtimes only</b>:
   "Effect": "Allow",
   "Action": ["bedrock-agentcore:InvokeAgentRuntime"],
   "Resource": [
-    "arn:aws:bedrock-agentcore:us-east-1:001961766007:runtime/sre_agentic_dev_*",
-    "arn:aws:bedrock-agentcore:us-east-1:001961766007:runtime/sre_agentic_dev_*/runtime-endpoint/*"
+    "arn:aws:bedrock-agentcore:us-east-1:<account-id>:runtime/sre_agentic_dev_*",
+    "arn:aws:bedrock-agentcore:us-east-1:<account-id>:runtime/sre_agentic_dev_*/runtime-endpoint/*"
   ]
 }</code></pre>
 
@@ -413,7 +413,7 @@ access-key-id, so it re-derives everything and compares:</p>
 
 <h3>7.5 Worked example A — A2A hop: supervisor → investigator</h3>
 <pre><code>Caller identity : supervisor-role temporary creds (AccessKeyId ASIA..., SecretKey, SessionToken)
-Target          : arn:aws:bedrock-agentcore:us-east-1:001961766007:runtime/sre_agentic_dev_investigator-31IK8f71Bt
+Target          : arn:aws:bedrock-agentcore:us-east-1:<account-id>:runtime/sre_agentic_dev_investigator-31IK8f71Bt
 Service / region: bedrock-agentcore / us-east-1
 
 SIGN (in the supervisor container, done by botocore):
@@ -556,7 +556,7 @@ are only ever <b>two</b> holders: the <b>calling agent</b> and <b>AWS (STS/IAM)<
 
 <footer class="doc">
   SRE Agentic Platform · Security Review · Layer 3 of 10 · Evidence captured live from account
-  001961766007 (us-east-1). Dev environment, synthetic data.
+  <account-id> (us-east-1). Dev environment, synthetic data.
 </footer>
 
 </div>

@@ -14,7 +14,7 @@
   <h1>Layer 2 — Tenant Identity &amp; Isolation</h1>
   <div class="sub">How the tenant is <i>proven</i> (not trusted), and how one tenant is prevented from touching another tenant's data.</div>
   <div class="meta">
-    <span><b>Account:</b> 001961766007</span>
+    <span><b>Account:</b> <account-id></span>
     <span><b>Region:</b> us-east-1</span>
     <span><b>Enforced in:</b> supervisor <code>_resolve_tenant()</code></span>
     <span><b>Tenants:</b> acme-retail, globex-fintech</span>
@@ -256,7 +256,7 @@ threaded through every downstream hop. Two places make this concrete (detailed i
 <div class="console">
   <span class="label">Re-run the spoof test yourself (CLI)</span>
 <pre><code>export AWS_PROFILE=agentcore AWS_REGION=us-east-1 AWS_PAGER=""
-POOL=us-east-1_wWlzIHoRM; ACME=66f0eb5m3ri4ad02d6hjjd37db
+POOL=us-east-1_XXXXXXXXX; ACME=66f0eb5m3ri4ad02d6hjjd37db
 CS=$(aws cognito-idp describe-user-pool-client --user-pool-id $POOL --client-id $ACME \
       --query 'UserPoolClient.ClientSecret' --output text)
 TOK=$(curl -s -X POST "https://sre-agentic-dev-auth.auth.us-east-1.amazoncognito.com/oauth2/token" \
@@ -264,7 +264,7 @@ TOK=$(curl -s -X POST "https://sre-agentic-dev-auth.auth.us-east-1.amazoncognito
       -d "grant_type=client_credentials&amp;scope=sre-api/invoke" \
       | python3 -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
 # acme token but body claims globex → expect 403/424:
-ARN=arn:aws:bedrock-agentcore:us-east-1:001961766007:runtime/sre_agentic_dev_supervisor-dSf6vD9ngf
+ARN=arn:aws:bedrock-agentcore:us-east-1:<account-id>:runtime/sre_agentic_dev_supervisor-dSf6vD9ngf
 ESC=$(python3 -c "import urllib.parse;print(urllib.parse.quote('$ARN',safe=''))")
 curl -s -w "\nHTTP %{http_code}\n" -X POST \
   "https://bedrock-agentcore.us-east-1.amazonaws.com/runtimes/$ESC/invocations?qualifier=DEFAULT" \
@@ -311,7 +311,7 @@ curl -s -w "\nHTTP %{http_code}\n" -X POST \
 
 <footer class="doc">
   SRE Agentic Platform · Security Review · Layer 2 of 10 · Evidence captured live from account
-  001961766007 (us-east-1). Dev environment, synthetic data.
+  <account-id> (us-east-1). Dev environment, synthetic data.
 </footer>
 
 </div>

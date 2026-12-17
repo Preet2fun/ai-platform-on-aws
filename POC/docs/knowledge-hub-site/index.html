@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Motadata MSP AI Assistant — POC Knowledge Hub</title>
+<title>MSP AI Assistant — POC Knowledge Hub</title>
 <style>
   :root{
     --bg:#0d1117; --panel:#111722; --panel2:#161d29; --border:#243043;
@@ -109,9 +109,9 @@
 <!-- ============ SIDEBAR ============ -->
 <nav class="side" id="side">
   <div class="brand">
-    <h1>Motadata MSP AI Assistant</h1>
+    <h1>MSP AI Assistant</h1>
     <div class="sub">Agentic RCA on Amazon Bedrock AgentCore</div>
-    <div class="env">POC · acct 001961766007 · us-east-1</div>
+    <div class="env">POC · acct <account-id> · us-east-1</div>
   </div>
 
   <div class="nav-group">Overview</div>
@@ -156,7 +156,7 @@
   <h3>Who does what</h3>
   <table>
     <tr><th>Layer</th><th>Responsibility</th><th>Deployed as</th></tr>
-    <tr><td>SPA (chat UI)</td><td>Login, tenant switch, ask questions, render streamed answers</td><td>S3 + CloudFront (<span class="mono">d2e9bh1pq1a0sj.cloudfront.net</span>)</td></tr>
+    <tr><td>SPA (chat UI)</td><td>Login, tenant switch, ask questions, render streamed answers</td><td>S3 + CloudFront (<span class="mono"><distribution>.cloudfront.net</span>)</td></tr>
     <tr><td>Backend API</td><td>Auth, tenant credential switch, persist requests, invoke supervisor, stream results</td><td>ECS Fargate behind ALB (FastAPI :8000)</td></tr>
     <tr><td>Supervisor</td><td>Intent understanding + routing (LangGraph ReAct, 7 delegation tools)</td><td>AgentCore Runtime <span class="pill http">HTTP</span></td></tr>
     <tr><td>Specialists</td><td>Do the actual work (RCA, metrics, security, cost, tickets, docs)</td><td>AgentCore Runtimes <span class="pill a2a">A2A</span></td></tr>
@@ -166,7 +166,7 @@
   <div class="callout">
     <div class="t">Scope note</div>
     Everything here documents the <strong>deployed POC</strong> (developer repo <code>POC/agentcore-poc-dev</code> +
-    live discovery of account <code>001961766007</code>). The two tenant journeys are realistic reconstructions grounded
+    live discovery of account <code><account-id></code>). The two tenant journeys are realistic reconstructions grounded
     in the actual agent code — where a payload or query is illustrative it is labelled as such.
   </div>
 </section>
@@ -233,7 +233,7 @@
   <h4>Amazon CloudFront + S3 (edge / SPA)</h4>
   <p>The chat SPA is static assets in S3, served over TLS by CloudFront. The same distribution routes
   <code>/api/*</code> to the ALB, so the browser talks to a single origin. This is the
-  <span class="mono">d2e9bh1pq1a0sj.cloudfront.net/app</span> you see in the UI.</p>
+  <span class="mono"><distribution>.cloudfront.net/app</span> you see in the UI.</p>
 
   <h4>ALB → ECS Fargate backend (application plane)</h4>
   <p>A public ALB forwards to a FastAPI service on Fargate (2 tasks, port 8000). The backend is the
@@ -242,7 +242,7 @@
   and stream progress back via SSE.</p>
 
   <h4>Cognito (identity)</h4>
-  <p>User pool <code>us-east-1_vyWBkPHjd</code>. The SPA web client handles interactive login; an M2M client
+  <p>User pool <code>us-east-1_XXXXXXXXX</code>. The SPA web client handles interactive login; an M2M client
   issues JWTs (scope <code>mcp-server/invoke</code>) used to authorize calls into the MCP tool runtimes.</p>
 
   <h4>DynamoDB (request correlation)</h4>
@@ -422,7 +422,7 @@
     repo and tracked as a gap; do not rely on it for hard data separation as-is.
   </div>
 
-  <p class="muted">In the screenshots, the account switcher lists <code>poc_account (021448121605)</code>,
+  <p class="muted">In the screenshots, the account switcher lists <code>poc_account (<account-id>)</code>,
   <code>acme</code>, and <code>test_tenant</code>. In the journeys below we use <strong>Tenant&nbsp;1</strong> and
   <strong>Tenant&nbsp;2</strong> as two such customer accounts with different problems.</p>
 </section>
@@ -680,11 +680,11 @@ manage_jira       &rarr; Gateway OpenAPI target (Jira), API key from AgentCore t
     <tr><td>3</td><td class="tag-med">Med</td><td>No Bedrock Guardrails, though runtimes hold <code>ApplyGuardrail</code>.</td><td>Add PII / denied-topic / prompt-injection guardrails on model calls.</td></tr>
     <tr><td>4</td><td class="tag-med">Med</td><td>All live agent memories are STM-only (<code>strategies: []</code>); no episodic recall.</td><td>Attach SEMANTIC + SUMMARIZATION (and EPISODIC for investigator/cloudwatch) to the per-agent memories.</td></tr>
     <tr><td>5</td><td class="tag-med">Med</td><td>No per-tenant memory namespace design.</td><td>Define <code>tenant/{id}/agent/{name}/actor/{actorId}/…</code> before enabling strategies.</td></tr>
-    <tr><td>6</td><td class="tag-low">Low</td><td>CloudWatch log retention = never; single NAT; legacy <code>MotadataAgents_*</code> runtimes remain.</td><td>Set retention, add NAT per AZ if HA matters, decommission legacy runtimes.</td></tr>
+    <tr><td>6</td><td class="tag-low">Low</td><td>CloudWatch log retention = never; single NAT; legacy <code>LegacyAgents_*</code> runtimes remain.</td><td>Set retention, add NAT per AZ if HA matters, decommission legacy runtimes.</td></tr>
   </table>
 
   <hr />
-  <p class="muted center">Generated from the deployed POC in account <code>001961766007</code> (us-east-1) and the
+  <p class="muted center">Generated from the deployed POC in account <code><account-id></code> (us-east-1) and the
   <code>POC/agentcore-poc-dev</code> source. Tenant journeys are realistic reconstructions grounded in the actual agent
   code; illustrative payloads/queries are labelled as such.</p>
 </section>

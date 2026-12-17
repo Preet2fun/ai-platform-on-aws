@@ -181,7 +181,7 @@ function SignInPage() {
               description="Sign in to your account to continue." 
               variant="h1"
             >
-              Motadata AI-Powered RCA Agent
+              AI-Powered RCA Agent
             </Header>
           }
         >

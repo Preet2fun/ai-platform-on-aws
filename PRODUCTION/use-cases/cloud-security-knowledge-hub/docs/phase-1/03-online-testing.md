@@ -20,7 +20,7 @@ It is a plain `print(json.dumps(...))` on stdout — asynchronous to the user, *
 latency**, decoupled from the request path. This is the hard prerequisite for everything below.
 
 ## C.1 — Test method
-A real user drives the deployed UI (`https://d1s8aphl5ns4nb.cloudfront.net`) and asks the
+A real user drives the deployed UI (`https://<distribution>.cloudfront.net`) and asks the
 **10 frozen questions** in `evals/online/ONLINE-QUESTION-SET.md` — the **same list used for both
 Phase-1 and Phase-2** so the online comparison is a fair A/B. The set mixes in-corpus questions
 (original + new PDFs, incl. the FI-5 IAM case) with **out-of-corpus** questions (Azure, GCP) that

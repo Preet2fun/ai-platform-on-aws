@@ -20,7 +20,7 @@ PATTERNS = {
     "cognito_pool_id": ("low", re.compile(r"\b[a-z]{2}-[a-z]+-\d_[A-Za-z0-9]{9}\b")),
     "okta_org": ("low", re.compile(r"\b[a-z0-9-]+\.okta\.com\b")),
 }
-ALLOW_VALUES = {"AKIAIOSFODNN7EXAMPLE", "123456789012", "000000000000", "us-east-1_XXXXXXXXX", "okta.com", "developer.okta.com", "login.okta.com"}
+ALLOW_VALUES = {"AKIAIOSFODNN7EXAMPLE", "123456789012", "000000000000", "987654321098", "901920570463", "127311923021", "<account-id>", "us-east-1_XXXXXXXXX", "okta.com", "developer.okta.com", "login.okta.com"}
 ALLOW_EMAIL_DOMAINS = ("example.com", "example.org", "example.net", "users.noreply.github.com", "amazonaws.com", "sns.amazonaws.com", "anthropic.com", "github.com")
 ALLOW_EMAIL_USERS = {"no-reply", "noreply", "git", "user", "you", "name"}
 ACCOUNT_CONTEXT = re.compile(r"(?i)account|acct|\.dkr\.ecr\.|arn:|aws_account|AccountId|principal")
@@ -47,7 +47,7 @@ def scan_text(text: str, denylist: list[str] | None = None):
                     continue
                 if cat == "email":
                     user, _, dom = val.partition("@")
-                    if dom.lower().endswith(ALLOW_EMAIL_DOMAINS) or user.lower() in ALLOW_EMAIL_USERS or dom.endswith(".invalid"):
+                    if dom.lower().endswith(ALLOW_EMAIL_DOMAINS) or user.lower() in ALLOW_EMAIL_USERS or dom.endswith((".invalid", ".example")):
                         continue
                 if cat == "aws_account_in_arn" and val in ALLOW_VALUES:
                     continue

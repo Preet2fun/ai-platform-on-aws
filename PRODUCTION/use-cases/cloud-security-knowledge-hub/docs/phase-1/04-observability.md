@@ -6,7 +6,7 @@
 > the console?* and *can I see the chunks and their metadata in the console?*
 >
 > Infra source: `../../infra/05-observability.yaml` (stack `cshub-dev-hub` resources).
-> Account `001961766007` · region `us-east-1` · profile `agentcore` · tag `usecase=rag-prod`.
+> Account `<account-id>` · region `us-east-1` · profile `agentcore` · tag `usecase=rag-prod`.
 > Values below are **samples captured 2026-09-23** — point-in-time, not live guarantees.
 
 ## D.0 — Three layers of telemetry
@@ -171,10 +171,10 @@ private subnets). So there is **no console table-browser** for them:
   were done — a temporary in-VPC Lambda).
 
 **What you _can_ inspect from the console without the DB:**
-- **Chunk & text artifacts in S3** — the processed bucket `cshub-dev-processed-001961766007`
+- **Chunk & text artifacts in S3** — the processed bucket `cshub-dev-processed-<account-id>`
   holds intermediate `chunks/`, `text/`, and `clean/` objects per document. Open them in the S3
   console to see the chunk text and structure before embedding.
-- **Manifests** — the artifacts bucket `cshub-dev-artifacts-001961766007` under `manifests/`
+- **Manifests** — the artifacts bucket `cshub-dev-artifacts-<account-id>` under `manifests/`
   records per-document ingestion results (counts, quality rates).
 - **Corpus size/coverage** — the `CSHub/Ingestion` corpus gauges on the dashboard (subject to
   the D.1 drift caveat).

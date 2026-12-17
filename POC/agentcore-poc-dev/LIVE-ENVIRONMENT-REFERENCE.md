@@ -1,6 +1,6 @@
 # Live Environment Reference (deployed AgentCore resources)
 
-> Captured from AWS account **`001961766007`**, region **`us-east-1`**, profile `agentcore`.
+> Captured from AWS account **`<account-id>`**, region **`us-east-1`**, profile `agentcore`.
 > Preserved here from the earlier live-discovery scaffold (`agents-repo/`, now removed) so
 > the concrete deployed identifiers aren't lost. This developer repo is the authoritative
 > **source code**; this file is the authoritative **map of what that code is deployed as**.
@@ -8,10 +8,10 @@
 > For full architecture, see `../docs/AI-Platform-Architecture.md`.
 
 ## Account / region
-- Account: `001961766007`
+- Account: `<account-id>`
 - Region: `us-east-1`
 - CLI profile: `agentcore`
-- Deploy artifact bucket: `bedrock-agentcore-codebuild-sources-001961766007-us-east-1`
+- Deploy artifact bucket: `bedrock-agentcore-codebuild-sources-<account-id>-us-east-1`
   (per-runtime prefix: `<runtime_name>/deployment.zip`)
 
 ## Runtimes → protocol → memory ID
@@ -46,7 +46,7 @@
   `jira-mcp` (OPEN_API_SCHEMA)
 
 ## Identity / auth
-- Cognito user pool: `us-east-1_vyWBkPHjd` (`dev-msp-assistant-users`)
+- Cognito user pool: `us-east-1_XXXXXXXXX` (`dev-msp-assistant-users`)
   - M2M client (MCP JWT auth): `2t0feausc9empnuqq6lgns29bu`, scope `mcp-server/invoke`
   - Web client (SPA login): `494aepiof51n2ujbk71858f2ls`
 - Credential providers (token vault): `dev-msp-gateway-cognito` (OAuth2),
@@ -62,13 +62,13 @@
 ```
 AWS_REGION=us-east-1
 AWS_PROFILE=agentcore
-AWS_ACCOUNT_ID=001961766007
+AWS_ACCOUNT_ID=<account-id>
 BEDROCK_MODEL_ID=us.anthropic.claude-sonnet-4-5-20250929-v1:0
 # per-runtime (example: supervisor)
 BEDROCK_AGENTCORE_MEMORY_ID=dev_msp_supervisor_agent_mem-C2TMffDFAR
 BEDROCK_AGENTCORE_MEMORY_NAME=dev_msp_supervisor_agent_mem
 AGENTCORE_GATEWAY_URL=https://dev-msp-assistant-gateway-yamkzgvv48.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp
-COGNITO_USER_POOL_ID=us-east-1_vyWBkPHjd
+COGNITO_USER_POOL_ID=us-east-1_XXXXXXXXX
 COGNITO_M2M_CLIENT_ID=2t0feausc9empnuqq6lgns29bu
 COGNITO_SCOPE=mcp-server/invoke
 JIRA_API_KEY_PROVIDER=dev-jira-api-key

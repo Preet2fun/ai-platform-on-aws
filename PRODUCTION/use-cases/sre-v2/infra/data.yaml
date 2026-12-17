@@ -8,7 +8,7 @@ Parameters:
   AdminPrincipalArn:
     Type: String
     Description: IAM principal of the platform owner, kept allowed on the ground-truth bucket so the bucket stays manageable.
-    Default: arn:aws:iam::001961766007:user/pratik.patel@motadata.com
+    Default: arn:aws:iam::<account-id>:user/admin@example.com
 
 Resources:
   # ---------- tenant registry ----------

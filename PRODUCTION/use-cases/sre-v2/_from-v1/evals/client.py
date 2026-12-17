@@ -19,14 +19,14 @@ import boto3
 import httpx
 
 REGION = os.getenv("AWS_REGION", "us-east-1")
-POOL_ID = os.getenv("SRE_POOL_ID", "us-east-1_wWlzIHoRM")
+POOL_ID = os.getenv("SRE_POOL_ID", "us-east-1_XXXXXXXXX")
 TOKEN_ENDPOINT = os.getenv(
     "SRE_TOKEN_ENDPOINT",
     "https://sre-agentic-dev-auth.auth.us-east-1.amazoncognito.com/oauth2/token",
 )
 SUPERVISOR_ARN = os.getenv(
     "SRE_SUPERVISOR_ARN",
-    "arn:aws:bedrock-agentcore:us-east-1:001961766007:runtime/sre_agentic_dev_supervisor-dSf6vD9ngf",
+    "arn:aws:bedrock-agentcore:us-east-1:<account-id>:runtime/sre_agentic_dev_supervisor-dSf6vD9ngf",
 )
 SCOPE = os.getenv("SRE_GATEWAY_SCOPE", "sre-api/invoke")
 

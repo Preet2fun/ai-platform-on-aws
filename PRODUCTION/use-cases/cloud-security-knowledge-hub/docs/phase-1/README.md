@@ -27,9 +27,9 @@ Related, elsewhere in the repo:
 - Next phase: `../phase-2/README.md`
 
 ## Environment (this run)
-- Account `001961766007` · region `us-east-1` · profile `agentcore`
+- Account `<account-id>` · region `us-east-1` · profile `agentcore`
 - 8 CloudFormation stacks (`cshub-dev-*`) · tag `usecase=rag-prod`
-- UI: `https://d1s8aphl5ns4nb.cloudfront.net` · API: `https://6cg5i5593i.execute-api.us-east-1.amazonaws.com/query`
+- UI: `https://<distribution>.cloudfront.net` · API: `https://6cg5i5593i.execute-api.us-east-1.amazonaws.com/query`
 
 ## BEFORE snapshot (corpus state prior to Phase-1 PDF uploads)
 Captured 2026-09-23, before any new documents were added:

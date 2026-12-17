@@ -1,6 +1,6 @@
-# Motadata MSP AI Assistant — Use Cases
+# MSP AI Assistant — Use Cases
 
-> Derived from the deployed agent fleet in AWS account `001961766007` (us-east-1):
+> Derived from the deployed agent fleet in AWS account `<account-id>` (us-east-1):
 > a **supervisor** orchestrating 7 specialist agents (security, cost, cloudwatch,
 > jira, knowledge, investigator, advisor), 3 MCP tool servers (AWS API, AWS
 > Knowledge, CloudWatch), plus legacy RCA and Forecast agents.

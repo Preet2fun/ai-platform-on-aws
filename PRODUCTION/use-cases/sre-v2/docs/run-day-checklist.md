@@ -15,8 +15,8 @@ Keep this next to the browser. Tick as you go. The long version with reasons is 
 | 1 | `ui-operator@tenant-a.sre2.example` (native, tenant-a operator) | Secrets Manager `sre2/dev/ui-test-users` |
 | 2 (private) | `ui-viewer@tenant-a.sre2.example` (viewer) | same secret |
 | 3 (private) | `ui-admin@tenant-a.sre2.example` (tenant-admin, sees Usage) | same secret |
-| 4 (private) | `pratik.patel@motadata.com` through Okta (tenant-b, tenant-admin) | Okta, passkey |
-Front door: `https://dhun11wzmiz4s.cloudfront.net` (click Continue, then the form or Okta).
+| 4 (private) | `admin@example.com` through Okta (tenant-b, tenant-admin) | Okta, passkey |
+Front door: `https://<distribution>.cloudfront.net` (click Continue, then the form or Okta).
 ## During
 1. [ ] Window 1: list is quiet. Start "Is checkout healthy right now?", service storefront. Note the clock.
 2. [ ] "Starting", then running, then a terminal state in 2 to 4 minutes. Expect a healthy answer or an abstention, not a false alarm.

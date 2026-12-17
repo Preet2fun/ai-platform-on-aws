@@ -3,7 +3,7 @@
 The deployable foundation for the Cloud Security Knowledge Hub. Raw CloudFormation, deployed
 as separate stacks linked by cross-stack **Exports/ImportValue**, in dependency order.
 
-> Account `001961766007` · region `us-east-1` · profile `agentcore` · budget-conscious.
+> Account `<account-id>` · region `us-east-1` · profile `agentcore` · budget-conscious.
 
 ## Stacks (deploy order)
 

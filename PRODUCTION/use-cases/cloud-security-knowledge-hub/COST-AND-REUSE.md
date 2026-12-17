@@ -55,7 +55,7 @@ is dominated by Aurora + Claude.
 
 ---
 
-## 4. Reuse vs. new (account `001961766007`)
+## 4. Reuse vs. new (account `<account-id>`)
 
 ### Reuse — account-level / shared only
 | Item | Reuse? | Note |

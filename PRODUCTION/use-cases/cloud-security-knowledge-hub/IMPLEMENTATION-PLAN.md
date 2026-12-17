@@ -1,7 +1,7 @@
 # Cloud Security Knowledge Hub — Implementation & Deployment Plan
 
 > **Purpose:** a phase-wise, executable runbook to build and deploy the Hub on AWS account
-> `001961766007` (`us-east-1`). Unlike `PLAN.md` (the design) this is the **do-list**: what to
+> `<account-id>` (`us-east-1`). Unlike `PLAN.md` (the design) this is the **do-list**: what to
 > check, what to change, what to deploy, and how to verify each step before moving on.
 >
 > **Important context:** most of the code already exists (`infra/`, `ingestion/`,
@@ -17,7 +17,7 @@ Checked live against the account with the `agentcore` CLI profile on **2026-09-1
 
 | Prerequisite | Required | Live status | Action |
 |---|---|---|---|
-| AWS account / region | `001961766007` / `us-east-1` | ✅ confirmed (`agentcore` profile, user `pratik.patel@motadata.com`) | Use `AWS_PROFILE=agentcore AWS_REGION=us-east-1`. |
+| AWS account / region | `<account-id>` / `us-east-1` | ✅ confirmed (`agentcore` profile, user `admin@example.com`) | Use `AWS_PROFILE=agentcore AWS_REGION=us-east-1`. |
 | Bedrock — Titan Embeddings v2 | `amazon.titan-embed-text-v2:0` | ✅ available | none |
 | Bedrock — Claude Sonnet (generation) | a Sonnet model | ✅ `anthropic.claude-sonnet-4-5-20250929-v1:0` (and `-4`) available | Pin the exact model id in `query-service` config. |
 | Bedrock — Cohere Rerank (Phase 2) | a rerank model | ✅ `cohere.rerank-v3-5:0` available | Use in P3 (2.2). |
@@ -76,7 +76,7 @@ phase until the previous phase's exit criteria pass.
 ### Steps
 1. **Edit params** (`infra/params/dev.json`): set `EngineVersion=16.8`, set real `GitHubOrg`.
 2. **Auth**: `export AWS_PROFILE=agentcore AWS_REGION=us-east-1` and confirm
-   `aws sts get-caller-identity` → account `001961766007`.
+   `aws sts get-caller-identity` → account `<account-id>`.
 3. **Validate templates** (no-cost sanity):
    ```bash
    cd infra
@@ -106,14 +106,14 @@ phase until the previous phase's exit criteria pass.
 actually created** (not the no-op); exports (`VpcId`, `DbEndpoint`, `DbSecretArn`, `RawBucket`,
 `ProcessedBucket`, `ArtifactsBucket`, `KmsKeyArn`, `DeployRoleArn`) present.
 
-> ✅ **P0 DEPLOYED & VERIFIED 2026-09-17** (account `001961766007`, us-east-1).
+> ✅ **P0 DEPLOYED & VERIFIED 2026-09-17** (account `<account-id>`, us-east-1).
 > - Stacks `CREATE_COMPLETE`: `cshub-dev-network`, `cshub-dev-data`, `cshub-dev-pgvector`, `cshub-dev-cicd`.
 > - Aurora PostgreSQL **16.8** Serverless v2 `available`; endpoint
 >   `cshub-dev-data-dbcluster-z5czsyjhwiyb.cluster-cc3w0mm4u6cm.us-east-1.rds.amazonaws.com`.
 > - pgvector schema created — bootstrap Lambda logged **"applied 8 DDL statements"** (vector ext,
 >   `documents`, `chunks`, HNSW + GIN indexes, tsv trigger).
-> - CI/CD deploy role: `arn:aws:iam::001961766007:role/cshub-dev-gha-deploy`; GitHub OIDC provider created.
-> - Buckets: `cshub-dev-{raw,processed,artifacts}-001961766007`; KMS `alias/cshub-dev`.
+> - CI/CD deploy role: `arn:aws:iam::<account-id>:role/cshub-dev-gha-deploy`; GitHub OIDC provider created.
+> - Buckets: `cshub-dev-{raw,processed,artifacts}-<account-id>`; KMS `alias/cshub-dev`.
 > - **Tagging:** 32 resources carry `usecase=rag-prod` (+ `project=cshub`, `env=dev`), verified via
 >   Resource Groups Tagging API.
 > - Known deploy note: the pgvector bootstrap needed one fix — install pg8000 then
@@ -151,11 +151,11 @@ tests, Dockerfile, `dry_run.py`) · `02-ingestion.yaml` ✅.
 **Exit criteria:** first corpus searchable in Aurora; manifest passes; a manual
 `SELECT` with `<->` (cosine) returns sensible nearest chunks.
 
-> ✅ **P1 DEPLOYED & VERIFIED 2026-09-17** (account `001961766007`, us-east-1).
+> ✅ **P1 DEPLOYED & VERIFIED 2026-09-17** (account `<account-id>`, us-east-1).
 > - Local: 13/13 unit tests pass; `dry_run.py` produced correct chunks/metadata.
 > - Packaged the 5 handler zips with `ingestion/package.sh` — deps cross-built for the Lambda
 >   target (linux / py3.12 / x86_64) incl. `psycopg` native `.so`; uploaded to
->   `s3://cshub-dev-artifacts-001961766007/ingestion/`. `LambdaCodeBucket=cshub-dev-artifacts-001961766007`.
+>   `s3://cshub-dev-artifacts-<account-id>/ingestion/`. `LambdaCodeBucket=cshub-dev-artifacts-<account-id>`.
 > - Stack `cshub-dev-ingestion` `CREATE_COMPLETE`: 5 Lambdas (py3.12), Step Functions
 >   `cshub-dev-ingestion`, EventBridge rule `cshub-dev-ingest-on-upload` (ENABLED), ECS cluster +
 >   heavy-embed task def. All tagged `usecase=rag-prod`.
@@ -192,17 +192,17 @@ tests, Dockerfile, `dry_run.py`) · `02-ingestion.yaml` ✅.
 **Exit criteria:** end-to-end Q&A works through the browser with citations and guardrails; **baseline
 eval scores recorded** (see P4 harness) — this is the reference point for all P3 deltas.
 
-> ✅ **P2 DEPLOYED & VERIFIED 2026-09-21** (account `001961766007`, us-east-1).
+> ✅ **P2 DEPLOYED & VERIFIED 2026-09-21** (account `<account-id>`, us-east-1).
 > - query-service: 9/9 unit tests pass. Packaged `query.zip` (app.py + common/ + psycopg native
->   .so) via `query-service/package.sh` → `s3://cshub-dev-artifacts-001961766007/query-service/`.
+>   .so) via `query-service/package.sh` → `s3://cshub-dev-artifacts-<account-id>/query-service/`.
 > - Bedrock Guardrail `cshub-dev-guardrail` (id `lllxsq3sufc1`, v1): content filters +
 >   prompt-injection on input + AWS-key/password PII block on output. Wired into the query Lambda.
-> - Stack `cshub-dev-query-service` `CREATE_COMPLETE`: Cognito pool `us-east-1_1o9PFMMuq` + web
+> - Stack `cshub-dev-query-service` `CREATE_COMPLETE`: Cognito pool `us-east-1_XXXXXXXXX` + web
 >   client `6jp3skq940sk147nvejeml3r97`, HTTP API `https://6cg5i5593i.execute-api.us-east-1.amazonaws.com/query`,
 >   in-VPC query Lambda, stage throttling.
-> - Stack `cshub-dev-edge-ui` `CREATE_COMPLETE`: CloudFront **https://d1s8aphl5ns4nb.cloudfront.net**
->   (dist `E277118XW0GMRN`) over private S3 site bucket `cshub-dev-ui-001961766007`.
-> - Cognito Hosted UI domain `https://cshub-dev-001961766007.auth.us-east-1.amazoncognito.com`;
+> - Stack `cshub-dev-edge-ui` `CREATE_COMPLETE`: CloudFront **https://<distribution>.cloudfront.net**
+>   (dist `E277118XW0GMRN`) over private S3 site bucket `cshub-dev-ui-<account-id>`.
+> - Cognito Hosted UI domain `https://cshub-dev-<account-id>.auth.us-east-1.amazoncognito.com`;
 >   callback/logout point at CloudFront; `ui/config.js` rendered + synced; CloudFront invalidated.
 > - **Smoke test passed:** in-corpus S3 question → grounded cited answer (6 passages, ~7s);
 >   out-of-corpus → correct "I don't have enough information"; no-auth → 401.
@@ -254,7 +254,7 @@ latency/cost delta → **keep only if the gain justifies the cost** → document
 
 **Exit criteria:** regression gate live in CI; dashboards populated; budget alarm active.
 
-> ✅ **P4 EXECUTED & CANONICAL PHASE-1 BASELINE RECORDED** (account `001961766007`, us-east-1).
+> ✅ **P4 EXECUTED & CANONICAL PHASE-1 BASELINE RECORDED** (account `<account-id>`, us-east-1).
 > - **Corpus** (canonical baseline): **30 AWS-security docs / 534 chunks / 17 services** (all
 >   Step Functions runs SUCCEEDED; FI-3 per-chunk service tags applied corpus-wide).
 > - **Observability** deployed (`cshub-dev-observability`): dashboard `cshub-dev-hub`, alarms

@@ -45,8 +45,10 @@ def main():
     ap.add_argument("--minutes", type=int, default=120)
     ap.add_argument("--trigger", default="on_demand", choices=["on_demand", "alarm", "any"])
     ap.add_argument("--session-cookie")
-    ap.add_argument("--host", default="dhun11wzmiz4s.cloudfront.net")
+    ap.add_argument("--host", default=os.environ.get("UI_HOST"), help="UI domain, for example d1234abcd.cloudfront.net (or set UI_HOST)")
     a = ap.parse_args()
+    if a.session_cookie and not a.host:
+        sys.exit("set --host or UI_HOST to the UI domain: aws cloudformation list-exports --query \"Exports[?Name=='sre2-dev-UiDomain'].Value\" --output text")
     s = boto3.Session(profile_name=os.environ.get("AWS_PROFILE", "agentcore"), region_name="us-east-1")
     t = s.resource("dynamodb").Table("sre2-dev-investigations")
     cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=a.minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")

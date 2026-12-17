@@ -14,7 +14,7 @@
   <h1>Layer 1 — Inbound Authentication</h1>
   <div class="sub">Who is allowed to call the platform at all, and how that is proven before any agent code runs.</div>
   <div class="meta">
-    <span><b>Account:</b> 001961766007</span>
+    <span><b>Account:</b> <account-id></span>
     <span><b>Region:</b> us-east-1</span>
     <span><b>Entry runtime:</b> sre_agentic_dev_supervisor</span>
     <span><b>IdP:</b> Amazon Cognito (M2M / client-credentials)</span>
@@ -292,7 +292,7 @@ the single most useful artifact for understanding what the security actually loo
   "sub":       "66f0eb5m3ri4ad02d6hjjd37db",   // subject = the client id (this is a machine)
   "token_use": "access",
   "scope":     "sre-api/invoke",                // the resource-server permission
-  "iss":       "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_wWlzIHoRM",
+  "iss":       "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_XXXXXXXXX",
   "client_id": "66f0eb5m3ri4ad02d6hjjd37db",   // &lt;-- VERIFIED caller identity
   "exp":       1793083366,                      // expires in 1 hour
   "iat":       1793079766,
@@ -314,7 +314,7 @@ our multi-tenant isolation story.
 <h4>Inbound JWT authorizer on the supervisor runtime</h4>
 <pre><code>{
   "customJWTAuthorizer": {
-    "discoveryUrl": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_wWlzIHoRM/.well-known/openid-configuration",
+    "discoveryUrl": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_XXXXXXXXX/.well-known/openid-configuration",
     "allowedClients": [
       "66f0eb5m3ri4ad02d6hjjd37db",   // acme-retail
       "5cnjgnqi4o2avg62egtu6be4tt"    // globex-fintech
@@ -366,9 +366,9 @@ is no human self-signup surface.</p>
 aws bedrock-agentcore-control get-agent-runtime \
   --agent-runtime-id sre_agentic_dev_supervisor-dSf6vD9ngf \
   --query "authorizerConfiguration"
-aws cognito-idp list-user-pool-clients --user-pool-id us-east-1_wWlzIHoRM \
+aws cognito-idp list-user-pool-clients --user-pool-id us-east-1_XXXXXXXXX \
   --query "UserPoolClients[].ClientName" --output table
-aws cognito-idp describe-user-pool --user-pool-id us-east-1_wWlzIHoRM \
+aws cognito-idp describe-user-pool --user-pool-id us-east-1_XXXXXXXXX \
   --query "UserPool.AdminCreateUserConfig"</code></pre>
 </div>
 
@@ -412,7 +412,7 @@ aws cognito-idp describe-user-pool --user-pool-id us-east-1_wWlzIHoRM \
 
 <footer class="doc">
   SRE Agentic Platform · Security Review · Layer 1 of 10 · Evidence captured live from account
-  001961766007 (us-east-1). Tokens/secrets shown are from a dev environment with synthetic data.
+  <account-id> (us-east-1). Tokens/secrets shown are from a dev environment with synthetic data.
 </footer>
 
 </div>

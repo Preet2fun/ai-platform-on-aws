@@ -1,6 +1,6 @@
-# Motadata MSP AI Assistant — Architecture Notes
+# MSP AI Assistant — Architecture Notes
 
-> **Source of truth:** Live discovery of AWS account `001961766007`, region `us-east-1`, captured 2026-08-31 via the `agentcore` CLI profile. Everything below reflects deployed resources, not intended design. Where a design intent is inferred, it is marked _(inferred)_.
+> **Source of truth:** Live discovery of AWS account `<account-id>`, region `us-east-1`, captured 2026-08-31 via the `agentcore` CLI profile. Everything below reflects deployed resources, not intended design. Where a design intent is inferred, it is marked _(inferred)_.
 
 ---
 
@@ -71,7 +71,7 @@ The platform is a **supervisor-orchestrated, multi-agent Agentic AI system** for
 
 ### 3.1 Agent Runtimes (15 total)
 
-All runtimes: **Python 3.11**, code pulled from S3 `bedrock-agentcore-codebuild-sources-001961766007-us-east-1`, built via **CodeBuild**, network mode **PUBLIC**, session limits **idle 900s / max lifetime 28800s (8h)**, IMDSv2 required. Each runtime has its **own IAM role, workload identity, and Memory resource**.
+All runtimes: **Python 3.11**, code pulled from S3 `bedrock-agentcore-codebuild-sources-<account-id>-us-east-1`, built via **CodeBuild**, network mode **PUBLIC**, session limits **idle 900s / max lifetime 28800s (8h)**, IMDSv2 required. Each runtime has its **own IAM role, workload identity, and Memory resource**.
 
 | Runtime | Protocol | Role | Purpose _(inferred)_ |
 |---|---|---|---|
@@ -86,11 +86,11 @@ All runtimes: **Python 3.11**, code pulled from S3 `bedrock-agentcore-codebuild-
 | `dev_aws_api_mcp` | **MCP** | tool server | `call_aws` / `suggest_aws_commands` (awslabs) |
 | `dev_cloudwatch_mcp` | **MCP** | tool server | CloudWatch MCP (awslabs) |
 | `dev_aws_knowledge_mcp` | **MCP** | tool server | AWS Knowledge search |
-| `MotadataAgents_RCAAgent` | — | legacy | Earlier standalone RCA agent (v10) |
-| `MotadataAgents_ForecastAgent` | — | legacy | Earlier forecasting agent (v10) |
-| `MotadataAgents_MotadataAgents` | — | legacy | Earlier monolithic agent (v19) |
+| `LegacyAgents_RCAAgent` | — | legacy | Earlier standalone RCA agent (v10) |
+| `LegacyAgents_ForecastAgent` | — | legacy | Earlier forecasting agent (v10) |
+| `LegacyAgents_the customerAgents` | — | legacy | Earlier monolithic agent (v19) |
 
-> The three `MotadataAgents_*` runtimes predate the current `dev_*` A2A design (last updated June 2026 vs. Aug 2026). They appear to be **legacy / superseded** by the specialist-agent architecture. _(inferred)_
+> The three `LegacyAgents_*` runtimes predate the current `dev_*` A2A design (last updated June 2026 vs. Aug 2026). They appear to be **legacy / superseded** by the specialist-agent architecture. _(inferred)_
 
 ### 3.2 Protocols
 
@@ -131,7 +131,7 @@ One AgentCore **Memory** resource per agent (short-term events + long-term recor
 ## 4. Application Layer (front-to-back request path)
 
 ### 4.1 Edge / Frontend
-- **CloudFront** `E2VJ4TEA44SIHK` (`d2ci0urb01znvf.cloudfront.net`) with two origins:
+- **CloudFront** `E2VJ4TEA44SIHK` (`<distribution>.cloudfront.net`) with two origins:
   1. **S3** SPA bucket (`dev-msp-assistant-fronten-frontends3bucket…`) — static web app.
   2. **ALB** `dev-alb` — API traffic.
 - CloudFront + LB access logging enabled (dedicated S3 logging buckets).
@@ -156,8 +156,8 @@ One AgentCore **Memory** resource per agent (short-term events + long-term recor
 | Store | Resource | Notes |
 |---|---|---|
 | **DynamoDB** | `dev-msp-assistant-chat-requests` | PK `request_id`, PAY_PER_REQUEST, no GSI/stream/TTL. Chat request correlation store. |
-| **S3 (data)** | `motadata-itsm-genai-data` | `raw/` + `notebooks/` — ITSM data + prep notebooks |
-| **S3 (eval)** | `motadata-llm-judge` | `llm-judge/`, `project/`, `sample-data/` — LLM-as-judge evaluation harness |
+| **S3 (data)** | `<itsm-data-bucket>` | `raw/` + `notebooks/` — ITSM data + prep notebooks |
+| **S3 (eval)** | `<llm-judge-bucket>` | `llm-judge/`, `project/`, `sample-data/` — LLM-as-judge evaluation harness |
 | **S3 (analytics)** | `lakeformation-workshop-*` (+ athena-results) | Lake Formation / Athena analytics |
 | **S3 (deploy)** | `bedrock-agentcore-codebuild-sources-…` | 14 runtime `deployment.zip` artifacts (one prefix per agent) |
 | **S3 (app)** | frontend SPA + CloudFront/ALB logging buckets | |
@@ -189,10 +189,10 @@ One AgentCore **Memory** resource per agent (short-term events + long-term recor
 
 ## 7. Identity, Authentication & Authorization
 
-- **End-user auth:** Cognito user pool `dev-msp-assistant-users` (`us-east-1_vyWBkPHjd`).
+- **End-user auth:** Cognito user pool `dev-msp-assistant-users` (`us-east-1_XXXXXXXXX`).
   - `UserPoolWebClient` (`494aepiof51n2ujbk71858f2ls`) — SPA login.
   - `UserPoolM2MClient` (`2t0feausc9empnuqq6lgns29bu`) — machine-to-machine client credentials; issues JWTs for MCP runtime authorization (scope `mcp-server/invoke`).
-- **MCP runtime authorization:** custom JWT authorizer validating Cognito tokens (discovery URL on pool `us-east-1_vyWBkPHjd`).
+- **MCP runtime authorization:** custom JWT authorizer validating Cognito tokens (discovery URL on pool `us-east-1_XXXXXXXXX`).
 - **Gateway authorization:** AWS_IAM (SigV4).
 - **Runtime IAM model:** each runtime has a dedicated `AmazonBedrockAgentCoreSDKRuntime-*` role. The **supervisor** additionally holds `InvokeA2ASpecialists` (`bedrock-agentcore:InvokeAgentRuntime` on `runtime/*`) — the IAM expression of the orchestration pattern.
 - **Runtime execution permissions include:** `bedrock:InvokeModel` / `InvokeModelWithResponseStream` / `ApplyGuardrail`; full Memory ops; CloudWatch Logs + X-Ray + metrics; `GetResourceApiKey` / `GetResourceOauth2Token` / `secretsmanager:GetSecretValue`; `sts:GetWebIdentityToken` (workload identity token exchange).
@@ -206,7 +206,7 @@ One AgentCore **Memory** resource per agent (short-term events + long-term recor
   - **Meta Llama** 3.1–3.3, **Amazon Nova** (incl. Nova 2 Lite / Premier), **DeepSeek-R1**, **Mistral Pixtral**
   - Embeddings: **Cohere Embed v4**, **TwelveLabs Marengo**; image: **Stability** family
 - Agents invoke models through `bedrock:InvokeModel` (streaming supported). Specific per-agent model selection lives in the deployment code (not exposed via control-plane APIs).
-- **LLM evaluation:** `motadata-llm-judge` S3 bucket indicates an LLM-as-judge quality harness.
+- **LLM evaluation:** `<llm-judge-bucket>` S3 bucket indicates an LLM-as-judge quality harness.
 
 ---
 
@@ -215,7 +215,7 @@ One AgentCore **Memory** resource per agent (short-term events + long-term recor
 - **CloudWatch Logs:** per-runtime log groups `/aws/bedrock-agentcore/runtimes/<runtime>-DEFAULT` (multiple versions retained), per-runtime CodeBuild builder logs, Glue log groups (pre-provisioned), plus `/aws/application-signals/data`.
 - **Application Signals (APM):** enabled.
 - **X-Ray:** tracing wired via IAM on every runtime (`PutTraceSegments`, sampling). Service graph was empty at capture (no live traffic).
-- **CloudTrail:** 2 multi-region trails — org `management-events` → central account `960324207840`, plus local `poc-cloudtrail` → `aws-cloudtrail-logs-001961766007`. Indicates an **organization / landing-zone** setup.
+- **CloudTrail:** 2 multi-region trails — org `management-events` → central account `<central-account-id>`, plus local `poc-cloudtrail` → `aws-cloudtrail-logs-<account-id>`. Indicates an **organization / landing-zone** setup.
 - **AWS Config:** no configuration recorder in this region.
 
 ---
@@ -253,7 +253,7 @@ Ordered by priority. These are drawn from the live inventory.
 | 4 | **Medium** | Single **NAT Gateway** (one AZ). | Deploy one NAT per AZ for HA egress (if backend availability matters). |
 | 5 | **Medium** | **AWS Config** has no recorder in-region. | Enable Config + conformance packs for drift/compliance tracking. |
 | 6 | **Low/Med** | **CloudWatch log retention = never** on all groups (125). | Set retention (e.g., 30–90d) to control cost and meet data-retention policy. |
-| 7 | **Low** | **Legacy** `MotadataAgents_*` runtimes and `ap-south-1` POC stacks remain. | Decommission if superseded to reduce cost and attack surface. |
+| 7 | **Low** | **Legacy** `LegacyAgents_*` runtimes and `ap-south-1` POC stacks remain. | Decommission if superseded to reduce cost and attack surface. |
 | 8 | **Low** | AgentCore runtimes use **PUBLIC** network mode. | If tools/data must stay private, evaluate VPC network mode for runtimes. |
 | 9 | **Info** | No customer-managed **KMS** keys (AWS-managed encryption only). | Consider CMKs where compliance requires key ownership/rotation control. |
 

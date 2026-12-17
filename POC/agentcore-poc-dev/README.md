@@ -1,4 +1,4 @@
-# Motadata AI-Powered RCA Agent
+# AI-Powered RCA Agent
 
 Multi-agent Root Cause Analysis system that correlates telemetry data (metrics, logs, traces) across services to identify root causes automatically.
 
@@ -45,8 +45,8 @@ This is a cloud-native application — it runs on AWS, not locally.
 
 ```bash
 # 1. Clone
-git clone https://github.com/vynkatesh-sinhasane-comprinno/Motadata-Gen-AI-Poc.git
-cd Motadata-Gen-AI-Poc
+git clone https://github.com/<owner>/<repo>.git
+cd <repo>
 cd msp-ops-langgraph
 
 # 2. Install dependencies
@@ -295,4 +295,4 @@ Removes all deployed resources: AgentCore runtimes, ECS, CDK stacks, S3, DynamoD
 
 ---
 
-Built by **Comprinno Technologies** for Motadata (Mindarray Systems Pvt Ltd).
+Built as a reference proof of concept.

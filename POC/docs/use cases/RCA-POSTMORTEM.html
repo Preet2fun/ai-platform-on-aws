@@ -189,12 +189,12 @@
 
         <div class="finding">
           <div class="ttl"><span class="tag">1.1</span>Tenant credentials unavailable — platform credentials substituted silently</div>
-<pre><code>AccessDenied: User: arn:aws:sts::001961766007:assumed-role/poc-backend-task-role/…
+<pre><code>AccessDenied: User: arn:aws:sts::<account-id>:assumed-role/poc-backend-task-role/…
   is not authorized to perform: sts:AssumeRole
-  on resource: arn:aws:iam::021448121605:role/MSP-poc_account-Role</code></pre>
+  on resource: arn:aws:iam::<account-id>:role/MSP-poc_account-Role</code></pre>
           The failure happens inline in the accept path (27.15 ms) and is downgraded to a warning. The
           request proceeds with the platform's own credentials, so later live-infrastructure checks query
-          account <code>001961766007</code> rather than the tenant. The resulting report states
+          account <code><account-id></code> rather than the tenant. The resulting report states
           “ECS tasks 2/2 running” and “Last deployment 3+ days ago” — which describe
           <code>poc-backend-service</code> in the platform account and the AgentCore runtimes last updated
           2026-09-18. Nothing in the UI signals the substitution.
@@ -541,14 +541,14 @@ WHERE tenant_id = 'poc_account'
 11:35:12.720  Found credentials from IAM Role: execution_role</code></pre>
         <p>The tenant reached the specialist correctly. It then announced tenant scoping, discovered the
         credentials were unusable, and fell back to <code>execution_role</code> — the platform account
-        <code>001961766007</code>. The fallback warning fires <strong>22 times</strong> in this single
+        <code><account-id></code>. The fallback warning fires <strong>22 times</strong> in this single
         step, once per tool invocation.</p>
 
         <h3>4 · How that reached the delivered report</h3>
         <table>
           <thead><tr><th>Report statement</th><th>What it actually describes</th></tr></thead>
           <tbody>
-            <tr class="hot"><td>“Services stable: ECS tasks 2/2 running”</td><td><code>poc-backend-service</code> on <code>poc-cluster</code> in account <code>001961766007</code></td></tr>
+            <tr class="hot"><td>“Services stable: ECS tasks 2/2 running”</td><td><code>poc-backend-service</code> on <code>poc-cluster</code> in account <code><account-id></code></td></tr>
             <tr class="hot"><td>“No recent changes: last deployment 3+ days ago”</td><td>the AgentCore runtimes, last updated 2026-09-18</td></tr>
             <tr class="hot"><td>“CPU normal”</td><td>the platform's own compute</td></tr>
             <tr class="hot"><td>“Limited observability: no checkout / payment / DNS metrics in CloudWatch”</td><td>an empty result from the wrong account — those signals exist in full in the tenant telemetry DB queried in Step 3</td></tr>
@@ -567,7 +567,7 @@ WHERE tenant_id = 'poc_account'
 
         <div class="finding">
           <div class="ttl"><span class="tag">4.2</span>Platform telemetry is presented as tenant fact</div>
-          Four statements in the delivered RCA describe account <code>001961766007</code> while being
+          Four statements in the delivered RCA describe account <code><account-id></code> while being
           attributed to the tenant. There is no marker in the output, and no confidence reduction, to
           indicate the live-validation section was answered from the wrong account.
         </div>
@@ -611,7 +611,7 @@ WHERE tenant_id = 'poc_account'
             <tr><th>Tokens</th><td class="mono">25,869 in / 5,892 out</td></tr>
             <tr><th>Cost</th><td class="mono">$0.1102 (25% of run)</td></tr>
             <tr><th>AWS API calls</th><td class="mono">20 (11 of them credential reads)</td></tr>
-            <tr><th>Account queried</th><td class="mono">001961766007 (platform), not the tenant</td></tr>
+            <tr><th>Account queried</th><td class="mono"><account-id> (platform), not the tenant</td></tr>
             <tr><th>Credential fallbacks</th><td class="mono">22 warnings, none surfaced</td></tr>
             <tr><th>Gateway mediation</th><td class="mono">none — direct SDK calls</td></tr>
           </tbody>
@@ -754,7 +754,7 @@ sequenceDiagram
         CW->>BR: Converse - decide which API to call
         BR-->>CW: tool_use
         CW->>AWS: DescribeAlarms / GetMetricStatistics / DescribeServices
-        AWS-->>CW: data from PLATFORM account 001961766007
+        AWS-->>CW: data from PLATFORM account <account-id>
     end
     Note over CW,AWS: F4.2 platform telemetry returned as tenant fact
     Note over CW,AWS: F4.5 direct SDK calls - Gateway bypassed
