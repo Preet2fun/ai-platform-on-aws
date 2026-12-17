@@ -36,6 +36,8 @@ Every script prints the account, region and profile first, reads `AWS_PROFILE` (
 |---|---|
 | `verify.sh [--stage unit\|templates\|all]` | Every unit suite, contract examples, the documentation checker and cfn-lint |
 | `check-docs.py` | Documentation checker: links, status headers, tables, diagrams, no account ids in documents |
+| `build_guide.py` | Build the single-file guide `docs/guide/dist/rootline-guide.html` and fail on broken links, outside resources and identifiers |
+| `oss_scan.py`, `oss_patterns.py` | Open-source readiness scan of the whole repository (accounts, emails, paths, keys, names in a private denylist); `--history` adds authors and deleted files |
 | `review_posture.py` | Read-only security and hygiene review of the deployed environment |
 | `release_manifest.py` | Manifest of stacks, templates and image digests with a drift check; output goes to `release/` (not committed) |
 | `cost_report.py`, `cost-model-calc.py` | Bottom-up cost report from deployed resources; the verified unit prices and the cost model arithmetic |

@@ -38,6 +38,7 @@ if [ "$STAGE" = unit ] || [ "$STAGE" = all ]; then
   done
   run "agents/common"               agents/common env PYTHONPATH=. AGENT_NAME=telemetry "$PYX" -m unittest discover -s tests
   run "workload (shared module)"    workload env PYTHONPATH=. SRE2_OFFLINE=1 SERVICE_NAME=storefront "$PYX" -m unittest discover -s tests
+  run "guide build (single file)"   .        python3 scripts/build_guide.py
   run "contract examples"           contracts "$PYX" validate_examples.py
   run "documentation checker"       .        python3 scripts/check-docs.py
 fi

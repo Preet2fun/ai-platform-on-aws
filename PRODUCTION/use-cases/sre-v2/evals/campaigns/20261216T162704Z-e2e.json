@@ -1,0 +1,118 @@
+[
+  {
+    "case": "F-01",
+    "expected_category": "bad_deploy",
+    "investigation_id": "inv-40e9bfb31b4ed9fa3c09ff62",
+    "status": "concluded",
+    "terminal_reason": "completed",
+    "root_category": "bad_deploy",
+    "root_statement": "The storefront deploy at 12:14:50Z (task def :6\u2192:13) introduced a regression in the checkout route, causing p99 latency to spike from ~200ms to ~1300ms starting at 12:15:33Z.",
+    "confidence": "0.95",
+    "abstention_reason": null,
+    "summary": "The root cause is a bad deploy of the storefront service. At 12:14:50Z, the storefront task definition was updated from sre2-dev-storefront:6 to sre2-dev-storefront:13 (a jump of 7 revisions). The new task registered to the load balancer target group at 12:15:23Z and began serving traffic immediately. Within 10 seconds (12:15:33Z), storefront p99 latency spiked from a normal range of 76\u2013391ms to ~1284ms and remained elevated at 1218\u20131326ms through 12:22Z. All slow requests (>1200ms) were exclusively on the POST /checkout route with HTTP 200 status \u2014 no errors, no catalog or product route slowness. Distributed traces confirm that all downstream child spans (inventory /reserve: ~5\u20136ms, DynamoDB: ~4\u201356ms, SQS: ~6\u20137ms) were fast; the ~1200ms overhead is unaccounted for within the storefront checkout handler itself, ruling out dependency failure, queue backlog, traffic spike, and resource exh",
+    "hypotheses": 3,
+    "evidence": 29,
+    "proposals": 1,
+    "seconds": 404,
+    "usage": {
+      "input_tokens": "104605",
+      "latency_ms": "138562",
+      "output_tokens": "9473",
+      "tool_calls": "29"
+    },
+    "est_model_usd": 0.456,
+    "notes": null,
+    "correct": true,
+    "reply": null,
+    "alarm": "sre2-dev-tenant-a-storefront-latency-p99"
+  },
+  {
+    "case": "F-02",
+    "expected_category": "dependency_failure",
+    "investigation_id": "inv-c4a1b7afb61fab857ca1d163",
+    "status": "abstained",
+    "terminal_reason": "no_evidence",
+    "root_category": null,
+    "root_statement": null,
+    "confidence": "0",
+    "abstention_reason": "insufficient_evidence",
+    "summary": "No hypothesis met the confirmation rule (two supporting items from two tools, one strong, no strong refutation). Leading: H3 A bad configuration change (e.g. checkout_timeout_ms or an inventory-side setting such as DB connection pool size or que (inconclusive)",
+    "hypotheses": 4,
+    "evidence": 28,
+    "proposals": 0,
+    "seconds": 654,
+    "usage": {
+      "input_tokens": "140251",
+      "latency_ms": "393548",
+      "output_tokens": "9210",
+      "tool_calls": "40"
+    },
+    "est_model_usd": 0.559,
+    "notes": [
+      "change for H3: unavailable (internal)",
+      "telemetry for H3: unavailable (internal)"
+    ],
+    "correct": false,
+    "reply": null,
+    "alarm": "sre2-dev-tenant-a-inventory-latency-p99"
+  },
+  {
+    "case": "F-06",
+    "expected_category": "bad_config",
+    "investigation_id": "inv-16bac51a84d278ba826b0ed4",
+    "status": "concluded",
+    "terminal_reason": "completed",
+    "root_category": "bad_config",
+    "root_statement": "The storefront config checkout_timeout_ms was changed from 2000 to 5 ms at 13:10:33Z, 62 seconds before the incident. This absurdly low timeout causes virtually every checkout call (which calls inventory) to time out immediately, producing the observed CheckoutTimeout errors.",
+    "confidence": "0.95",
+    "abstention_reason": null,
+    "summary": "The root cause is a bad configuration change to the storefront service. At 13:10:33Z \u2014 62 seconds before the incident start at 13:11:35Z \u2014 the tenant setting checkout_timeout_ms was changed from 2000 ms to 5 ms (change_id b21be885c8e6, actor role: config-role). A 5 ms timeout is far too low for a checkout call that must also call inventory, causing virtually every checkout request to time out immediately. This produced a sustained, growing wave of CheckoutTimeout errors (19.0% error rate at 13:11Z \u2192 28.9% at 13:14Z), with every sampled error log explicitly recording checkout_timeout_ms=5 and failure latencies of only 6\u201310 ms \u2014 consistent with the timeout firing before inventory is even reached, not with inventory being slow. No deployment, task stop, unhealthy target, queue backlog, traffic spike, or resource issue was observed in the window.",
+    "hypotheses": 2,
+    "evidence": 24,
+    "proposals": 1,
+    "seconds": 94,
+    "usage": {
+      "input_tokens": "97500",
+      "latency_ms": "84033",
+      "output_tokens": "8328",
+      "tool_calls": "26"
+    },
+    "est_model_usd": 0.417,
+    "notes": null,
+    "correct": true,
+    "reply": null,
+    "alarm": "sre2-dev-tenant-a-storefront-error-rate"
+  },
+  {
+    "case": "F-07",
+    "expected_category": "queue_backlog",
+    "investigation_id": "inv-20ad13e9b7532c25404a8f24",
+    "status": "concluded",
+    "terminal_reason": "completed",
+    "root_category": "bad_config",
+    "root_statement": "Autoscaling scaled the worker service to 0 tasks at 13:32Z, stopping all queue consumption and causing the queue age to breach the 120s threshold by 13:35Z. This is the primary suspected cause.",
+    "confidence": "0.95",
+    "abstention_reason": null,
+    "summary": "The root cause is a bad_config event: autoscaling set the worker service desired count to 0 at 13:31:59Z, stopping all queue consumption. With no running worker tasks, enqueued orders accumulated unprocessed. The oldest message age breached the 120s alarm threshold at 13:34Z (140s) and continued rising to 319s by 13:37\u201313:38Z. The scale-to-zero was initiated by the autoscaling actor (not a human), was clean (exit code 0, ServiceSchedulerInitiated), and no new task definition or deploy preceded it. No worker tasks were relaunched during the entire observable window.",
+    "hypotheses": 3,
+    "evidence": 33,
+    "proposals": 1,
+    "seconds": 320,
+    "usage": {
+      "input_tokens": "135144",
+      "latency_ms": "310299",
+      "output_tokens": "11189",
+      "tool_calls": "39"
+    },
+    "est_model_usd": 0.573,
+    "notes": null,
+    "correct": false,
+    "reply": null,
+    "alarm": "sre2-dev-shared-worker-queue-age"
+  },
+  {
+    "case": "F-08",
+    "error": "no expected alarm for this tenant",
+    "correct": false
+  }
+]

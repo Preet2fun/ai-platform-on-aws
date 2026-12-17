@@ -1,0 +1,41 @@
+<h1>Overview</h1>
+<p class="lead">Why this agent exists, what it does and what it will never do.</p>
+<p><span class="b wip">Skeleton</span> <span class="mut">Written at Step 1 (17 Dec). Status: planned, not yet reviewed.</span></p>
+<h2 id="why">Why this agent</h2>
+<p class="mut">The on-call problem in a shared platform, why a single prompt is not enough, and why proposals are never executed automatically.</p>
+<p><span class="b no">Planned</span></p>
+<h2 id="does">What [[PRODUCT]] does and does not do</h2>
+<p class="mut">Alarm or question in, evidence-backed root cause or an explicit abstention out, plus a proposed fix that waits for a person.</p>
+<p><span class="b no">Planned</span></p>
+<h2 id="story">The three-tenant story</h2>
+<p class="mut">[[T1]], [[T2]] and [[T3]] share one platform and sign in three different ways. They are the running example on every page.</p>
+<p><span class="b no">Planned</span></p>
+<h2 id="status">Where it stands today</h2>
+<p class="mut">Live, tuned, not yet measured; the honest status table from the project.</p>
+<p><span class="b no">Planned</span></p>
+<h2 id="read">How to read this guide</h2>
+<p class="mut">Seven tabs, what each is for, and the evidence rule: every claim has a command or a log line behind it.</p>
+<p><span class="b no">Planned</span></p>
+<div class="review"><h3>You should be able to</h3><ul><li>Explain in two sentences what [[PRODUCT]] does for an on-call engineer.</li><li>Say why it only proposes fixes.</li><li>Name the three tenants and how each signs in.</li></ul><p class="mut">A page is approved when you can do this without notes.</p></div>
+<h2 id="check">Components check (remove at step 1)</h2>
+<p class="mut">Temporary section to review the look and the building blocks before real content goes in.</p>
+<div class="grid">
+<div class="card"><span class="tenant t1">[[T1]]</span><p>Signs in with [[T1IDP]]. Tenant id <code>[[T1ID]]</code>.</p></div>
+<div class="card"><span class="tenant t2">[[T2]]</span><p>Signs in with [[T2IDP]]. Tenant id <code>[[T2ID]]</code>.</p></div>
+<div class="card"><span class="tenant t3">[[T3]]</span><p>Signs in with [[T3IDP]]. Tenant id <code>[[T3ID]]</code>.</p></div>
+</div>
+<div class="callout">A note box. Use it for the one thing a reader must not miss.</div>
+<div class="callout warn">A caution box for limits and open items.</div>
+<table><tr><th>State</th><th>Meaning</th></tr><tr><td><span class="b ok">Live</span></td><td>Built and verified against the real account</td></tr><tr><td><span class="b wip">In progress</span></td><td>Running, not yet accurate or complete</td></tr><tr><td><span class="b no">Planned</span></td><td>Not built</td></tr></table>
+<pre class="code">scripts/verify.sh   # a command block with a copy button</pre>
+<pre class="mermaid">
+sequenceDiagram
+  participant U as User
+  participant B as BFF
+  participant S as Supervisor
+  U->>B: Start investigation
+  B->>S: A2A start (user token)
+  S-->>B: Record written
+  B-->>U: Progress and answer
+</pre>
+<figure><svg viewBox="0 0 600 90" role="img" aria-label="Inline SVG sample"><rect x="10" y="20" width="120" height="50" rx="8" fill="#23304a"/><text x="70" y="50" fill="#e6ebf5" font-size="13" text-anchor="middle">Edge</text><rect x="240" y="20" width="120" height="50" rx="8" fill="#23304a"/><text x="300" y="50" fill="#e6ebf5" font-size="13" text-anchor="middle">BFF</text><rect x="470" y="20" width="120" height="50" rx="8" fill="#23304a"/><text x="530" y="50" fill="#e6ebf5" font-size="13" text-anchor="middle">Agents</text><path d="M130 45H240M360 45H470" stroke="#7aa2ff" stroke-width="2"/></svg><figcaption>Inline SVG for architecture pictures.</figcaption></figure>

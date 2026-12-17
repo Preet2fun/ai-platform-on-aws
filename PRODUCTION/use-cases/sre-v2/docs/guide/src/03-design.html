@@ -1,0 +1,31 @@
+<h1>Low-level design</h1>
+<p class="lead">How each component works inside, shown through the three tenants.</p>
+<p><span class="b wip">Skeleton</span> <span class="mut">Written at Steps 3A to 3E (18 to 20 Dec). Status: planned, not yet reviewed.</span></p>
+<h2 id="foundation">Foundation and network</h2>
+<p class="mut">Keys, network, data stores and the permission boundary every role carries.</p>
+<p><span class="b no">Planned</span></p>
+<h2 id="identity">Identity, claims and federation</h2>
+<p class="mut">One user pool, three sign-in types, the pre-token function, Okta and Entra mapping.</p>
+<p><span class="b no">Planned</span></p>
+<h2 id="edge">Edge, session and UI</h2>
+<p class="mut">CloudFront, WAF, the BFF session, CSRF, roles, safe rendering.</p>
+<p><span class="b no">Planned</span></p>
+<h2 id="gateway">Gateway, interceptor, policy and tools</h2>
+<p class="mut">Two locks on every tool call, fixed query templates, tenant credentials.</p>
+<p><span class="b no">Planned</span></p>
+<h2 id="agents">Agents, capabilities and the decision rule</h2>
+<p class="mut">The five agents, what each may do, how code (not the model) decides the outcome.</p>
+<p><span class="b no">Planned</span></p>
+<h2 id="memory">Memory</h2>
+<p class="mut">Checkpoints per tenant and long-term memory, with the isolation rule for each.</p>
+<p><span class="b no">Planned</span></p>
+<h2 id="runtime">Runtime isolation</h2>
+<p class="mut">Sessions, the network with no internet route, what an agent can and cannot reach.</p>
+<p><span class="b no">Planned</span></p>
+<h2 id="orchestration">Trigger and orchestration</h2>
+<p class="mut">Alarm rule, queue, guards, sweeper, circuit breaker, idempotency.</p>
+<p><span class="b no">Planned</span></p>
+<h2 id="observe">Observability and evaluation harness</h2>
+<p class="mut">Logs, metrics, traces, the change ledger, the fault injector and the ground truth.</p>
+<p><span class="b no">Planned</span></p>
+<div class="review"><h3>You should be able to</h3><ul><li>For one component, trace a request for [[T1]] and for [[T2]] and show where they differ.</li><li>Say which control would still hold if an agent were tricked by text in a log line.</li><li>Explain why the tenant claim cannot come from the user.</li></ul><p class="mut">A page is approved when you can do this without notes.</p></div>

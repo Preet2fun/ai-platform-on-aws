@@ -11,3 +11,7 @@ __pycache__/
 release/*.json
 # local scratch
 evals/posture.json
+
+# guide build output and the downloaded library
+docs/guide/dist/
+docs/guide/vendor/*.js
