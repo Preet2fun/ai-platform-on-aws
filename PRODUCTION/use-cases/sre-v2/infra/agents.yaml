@@ -279,7 +279,7 @@ Resources:
     DependsOn: [BedrockRuntimeEndpoint, AgentCoreEndpoint, AgentCoreGatewayEndpoint, XrayEndpoint, EcrApiEndpoint, EcrDkrEndpoint, StsEndpoint, LogsEndpoint]
     Properties:
       AgentRuntimeName: !Sub "sre2_${Env}_telemetry"
-      Description: SRE v2 telemetry agent (LangGraph, version 1.5.1)
+      Description: SRE v2 telemetry agent (LangGraph, version 1.5.3)
       RoleArn: !GetAtt TelemetryRole.Arn
       AgentRuntimeArtifact: { ContainerConfiguration: { ContainerUri: !Ref TelemetryImage } }
       NetworkConfiguration:
@@ -297,7 +297,7 @@ Resources:
       EnvironmentVariables:
         SRE2_ENV: !Ref Env
         AGENT_NAME: telemetry
-        AGENT_VERSION: "1.5.1"
+        AGENT_VERSION: "1.5.3"
         MODEL_ID: global.anthropic.claude-sonnet-4-6
         KNOWN_TENANTS: "tenant-a,tenant-b,tenant-c,eval"
         GATEWAY_URL: !ImportValue { "Fn::Sub": "sre2-${Env}-GatewayUrl" }
@@ -388,7 +388,7 @@ Resources:
     DependsOn: [BedrockRuntimeEndpoint, AgentCoreEndpoint, AgentCoreGatewayEndpoint, XrayEndpoint, EcrApiEndpoint, EcrDkrEndpoint, StsEndpoint, LogsEndpoint]
     Properties:
       AgentRuntimeName: !Sub "sre2_${Env}_change"
-      Description: SRE v2 change agent (LangGraph, version 1.5.1)
+      Description: SRE v2 change agent (LangGraph, version 1.5.3)
       RoleArn: !GetAtt ChangeRole.Arn
       AgentRuntimeArtifact: { ContainerConfiguration: { ContainerUri: !Ref ChangeImage } }
       NetworkConfiguration:
@@ -406,7 +406,7 @@ Resources:
       EnvironmentVariables:
         SRE2_ENV: !Ref Env
         AGENT_NAME: change
-        AGENT_VERSION: "1.5.1"
+        AGENT_VERSION: "1.5.3"
         MODEL_ID: global.anthropic.claude-sonnet-4-6
         KNOWN_TENANTS: "tenant-a,tenant-b,tenant-c,eval"
         GATEWAY_URL: !ImportValue { "Fn::Sub": "sre2-${Env}-GatewayUrl" }
@@ -484,7 +484,7 @@ Resources:
     DependsOn: [BedrockRuntimeEndpoint, AgentCoreEndpoint, AgentCoreGatewayEndpoint, XrayEndpoint, EcrApiEndpoint, EcrDkrEndpoint, StsEndpoint, LogsEndpoint]
     Properties:
       AgentRuntimeName: !Sub "sre2_${Env}_proposal"
-      Description: SRE v2 proposal agent (LangGraph, version 1.5.1)
+      Description: SRE v2 proposal agent (LangGraph, version 1.5.3)
       RoleArn: !GetAtt ProposalRole.Arn
       AgentRuntimeArtifact: { ContainerConfiguration: { ContainerUri: !Ref ProposalImage } }
       NetworkConfiguration:
@@ -502,7 +502,7 @@ Resources:
       EnvironmentVariables:
         SRE2_ENV: !Ref Env
         AGENT_NAME: proposal
-        AGENT_VERSION: "1.5.1"
+        AGENT_VERSION: "1.5.3"
         MODEL_ID: global.anthropic.claude-sonnet-4-6
         KNOWN_TENANTS: "tenant-a,tenant-b,tenant-c,eval"
         GATEWAY_URL: !ImportValue { "Fn::Sub": "sre2-${Env}-GatewayUrl" }
@@ -580,7 +580,7 @@ Resources:
     DependsOn: [BedrockRuntimeEndpoint, AgentCoreEndpoint, AgentCoreGatewayEndpoint, XrayEndpoint, EcrApiEndpoint, EcrDkrEndpoint, StsEndpoint, LogsEndpoint]
     Properties:
       AgentRuntimeName: !Sub "sre2_${Env}_investigator"
-      Description: SRE v2 investigator agent (LangGraph, version 1.5.1)
+      Description: SRE v2 investigator agent (LangGraph, version 1.5.3)
       RoleArn: !GetAtt InvestigatorRole.Arn
       AgentRuntimeArtifact: { ContainerConfiguration: { ContainerUri: !Ref InvestigatorImage } }
       NetworkConfiguration:
@@ -598,7 +598,7 @@ Resources:
       EnvironmentVariables:
         SRE2_ENV: !Ref Env
         AGENT_NAME: investigator
-        AGENT_VERSION: "1.5.1"
+        AGENT_VERSION: "1.5.3"
         MODEL_ID: global.anthropic.claude-sonnet-4-6
         KNOWN_TENANTS: "tenant-a,tenant-b,tenant-c,eval"
         GATEWAY_URL: !ImportValue { "Fn::Sub": "sre2-${Env}-GatewayUrl" }
@@ -680,7 +680,7 @@ Resources:
     DependsOn: [BedrockRuntimeEndpoint, AgentCoreEndpoint, AgentCoreGatewayEndpoint, XrayEndpoint, EcrApiEndpoint, EcrDkrEndpoint, StsEndpoint, LogsEndpoint]
     Properties:
       AgentRuntimeName: !Sub "sre2_${Env}_supervisor"
-      Description: SRE v2 supervisor agent (LangGraph, version 1.5.1)
+      Description: SRE v2 supervisor agent (LangGraph, version 1.5.3)
       RoleArn: !GetAtt SupervisorRole.Arn
       AgentRuntimeArtifact: { ContainerConfiguration: { ContainerUri: !Ref SupervisorImage } }
       NetworkConfiguration:
@@ -698,7 +698,7 @@ Resources:
       EnvironmentVariables:
         SRE2_ENV: !Ref Env
         AGENT_NAME: supervisor
-        AGENT_VERSION: "1.5.1"
+        AGENT_VERSION: "1.5.3"
         MODEL_ID: global.anthropic.claude-sonnet-4-6
         KNOWN_TENANTS: "tenant-a,tenant-b,tenant-c,eval"
         GATEWAY_URL: !ImportValue { "Fn::Sub": "sre2-${Env}-GatewayUrl" }

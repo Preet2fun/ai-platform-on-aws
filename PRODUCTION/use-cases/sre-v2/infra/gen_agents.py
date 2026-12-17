@@ -8,11 +8,11 @@ import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AGENTS = [  # name, model, version
-    ("telemetry", "global.anthropic.claude-sonnet-4-6", "1.5.1"),
-    ("change", "global.anthropic.claude-sonnet-4-6", "1.5.1"),
-    ("proposal", "global.anthropic.claude-sonnet-4-6", "1.5.1"),
-    ("investigator", "global.anthropic.claude-sonnet-4-6", "1.5.1"),
-    ("supervisor", "global.anthropic.claude-sonnet-4-6", "1.5.1"),
+    ("telemetry", "global.anthropic.claude-sonnet-4-6", "1.5.3"),
+    ("change", "global.anthropic.claude-sonnet-4-6", "1.5.3"),
+    ("proposal", "global.anthropic.claude-sonnet-4-6", "1.5.3"),
+    ("investigator", "global.anthropic.claude-sonnet-4-6", "1.5.3"),
+    ("supervisor", "global.anthropic.claude-sonnet-4-6", "1.5.3"),
 ]
 # downstream runtimes each agent may call (A2A targets come from configuration, agent-system.md section 8)
 CALLS = {"investigator": ["telemetry", "change", "proposal"], "supervisor": ["investigator"]}

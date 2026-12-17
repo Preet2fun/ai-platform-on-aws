@@ -31,6 +31,7 @@ BUCKET_SECONDS = 900
 EVAL_MINUTES = 3                 # alarms use 3 one-minute evaluation periods; the symptom started that much earlier
 QUEUED_RETRY_S = 120
 RUNNING_LIMIT_S = 720
+QUEUED_LIMIT_S = 1800            # an alarm may wait up to 30 minutes for the single investigation slot (D34)
 SERVICES = ("storefront", "inventory", "worker")
 _clients, _tokens, _registry = {}, {}, {"at": 0, "items": []}
 
@@ -194,6 +195,31 @@ def metric_symptom(alarm, now=None):
             "threshold": thr, "minutes": SYMPTOM_MINUTES}
 
 
+# ---------------- incident correlation (D34) ----------------
+CORRELATE_SECONDS = 900
+SLOT_WAIT_S = 60
+
+
+def open_incident(tenant, now=None):
+    """An alarm investigation of this tenant created in the last 15 minutes, still open or already finished (a finished
+    run covered the same incident). Rejected runs do not count."""
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime((now or time.time()) - CORRELATE_SECONDS))
+    t = table("INVESTIGATIONS_TABLE")
+    for status in ("running", "queued", "concluded", "abstained", "timed_out"):
+        items = t.query(IndexName="gsi-status-time", KeyConditionExpression="tenant_id = :t AND begins_with(status_created, :s)",
+                        ExpressionAttributeValues={":t": tenant, ":s": f"{status}#"}).get("Items", [])
+        for it in sorted(items, key=lambda i: i.get("created_at", "")):
+            if (it.get("trigger") or {}).get("type") == "alarm" and it.get("created_at", "") >= since:
+                return it
+    return None
+
+
+def attach(tenant, inv, alarm_name):
+    table("INVESTIGATIONS_TABLE").update_item(Key={"tenant_id": tenant, "investigation_id": inv},
+                                              UpdateExpression="SET related_alarms = list_append(if_not_exists(related_alarms, :empty), :a)",
+                                              ExpressionAttributeValues={":empty": [], ":a": [alarm_name]})
+
+
 # ---------------- supervisor ----------------
 def call_supervisor(token, inv, trigger, timeout_s):
     arn = os.environ["SUPERVISOR_RUNTIME_ARN"]
@@ -230,6 +256,11 @@ def start(tenant, alarm_name, service, incident_start, context=None, retry=False
     trigger = {"type": "alarm", "alarm_name": alarm_name, "lookback_minutes": 60, "incident_start": incident_start, **({"service": service} if service else {}),
                **({"symptom": symptom} if symptom else {})}
     if not retry:
+        same = open_incident(tenant)
+        if same and same["investigation_id"] != inv:
+            attach(tenant, same["investigation_id"], alarm_name)
+            log("correlated", tenant=tenant, alarm=alarm_name, investigation_id=same["investigation_id"])
+            return "correlated"
         if not rate_ok(tenant):
             log("rate_limited", tenant=tenant, alarm=alarm_name, investigation_id=inv)
             return "rate_limited"
@@ -244,6 +275,13 @@ def start(tenant, alarm_name, service, incident_start, context=None, retry=False
         log("supervisor_call_failed", tenant=tenant, investigation_id=inv, error=type(e).__name__)
         return "dispatch_failed"
     res = out.get("result") or {}
+    # all investigation slots busy or the model breaker open (D34): try again in a minute instead of failing; the record
+    # stays queued meanwhile and the sweeper rejects it only after QUEUED_LIMIT_S
+    if res.get("status") == "rejected" and res.get("retryable"):
+        client("sqs").send_message(QueueUrl=os.environ["QUEUE_URL"], DelaySeconds=SLOT_WAIT_S, MessageBody=json.dumps(
+            {"kind": "start", "retry": True, "tenant": tenant, "alarm_name": alarm_name, "service": service, "incident_start": incident_start}))
+        log("requeued", tenant=tenant, investigation_id=inv, reason=res.get("terminal_reason"))
+        return "requeued"
     log("dispatched", tenant=tenant, alarm=alarm_name, investigation_id=inv, status=res.get("status") or out.get("status"),
         reason=res.get("terminal_reason") or (out.get("error") or {}).get("code"))
     return res.get("status") or out.get("status")
@@ -320,7 +358,7 @@ def sweep(event=None, context=None):
                          "incident_start": tr.get("incident_start")}, default=str))
                     out["retried"] += 1
                     log("sweep_retry", tenant=tenant, investigation_id=inv)
-                elif (status == "running" and age > RUNNING_LIMIT_S) or (status == "queued" and age > RUNNING_LIMIT_S):
+                elif (status == "running" and age > RUNNING_LIMIT_S) or (status == "queued" and age > QUEUED_LIMIT_S):
                     end = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                     # never started (refused for concurrency twice) versus started but never finished
                     final, why = ("rejected", "concurrency") if status == "queued" else ("timed_out", "wall_clock")

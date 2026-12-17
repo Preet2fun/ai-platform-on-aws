@@ -1,0 +1,83 @@
+[
+  {
+    "case": "F-02",
+    "expected_category": "dependency_failure",
+    "investigation_id": "inv-4fccde726c881d70e8a07878",
+    "status": "concluded",
+    "terminal_reason": "completed",
+    "root_category": "dependency_failure",
+    "root_statement": "Inventory service became slow or unresponsive at ~07:20, causing storefront checkout and product calls to time out, producing the observed p99 latency spike and upstream timeout errors.",
+    "confidence": "0.9",
+    "abstention_reason": null,
+    "summary": "The root cause is a dependency_failure: the inventory service became severely degraded at ~07:20 on 2026-12-17, causing storefront checkout and product calls to time out. Inventory p99 latency jumped from a normal 5\u201314 ms to 2,450 ms at 07:20 and then sustained ~9,850\u20139,960 ms from 07:21 through 07:29 (E12, E13, E27). Storefront began logging CheckoutTimeout (checkout_timeout_ms=2000) and UpstreamTimeout errors against inventory at exactly 07:20, with p99 latency rising to 2,074\u20133,003 ms and error rate rising to 5\u201310% (E6, E7, E11). Inventory continued returning only HTTP 200 responses with no application-level errors logged (E28, E29, E30), meaning it was processing requests but extremely slowly. No changes, deploys, config updates, scaling events, or ECS task stops were recorded for any service in the window around 07:20 (E16, E17, E31, E32, E33), so the trigger for the inventory slowd",
+    "hypotheses": 4,
+    "evidence": 41,
+    "proposals": 1,
+    "seconds": 566,
+    "usage": {
+      "input_tokens": "186468",
+      "latency_ms": "217250",
+      "output_tokens": "14478",
+      "tool_calls": "51"
+    },
+    "est_model_usd": 0.777,
+    "notes": null,
+    "correct": true,
+    "reply": null,
+    "alarm": "sre2-dev-tenant-a-inventory-latency-p99"
+  },
+  {
+    "case": "F-07",
+    "expected_category": "queue_backlog",
+    "investigation_id": "inv-8fe10b53729ee85a2405682d",
+    "status": "concluded",
+    "terminal_reason": "completed",
+    "root_category": "queue_backlog",
+    "root_statement": "The worker service was scaled to 0 tasks by autoscaling at 07:50:29Z, stopping all queue consumption and causing the orders queue oldest-message age to breach the 120s threshold by 07:53Z.",
+    "confidence": "0.95",
+    "abstention_reason": null,
+    "summary": "The root cause is a queue_backlog caused by the worker service being scaled to 0 tasks by autoscaling at 07:50:29Z. With no running worker tasks, all queue consumption stopped. New orders continued to be enqueued by the storefront, causing the oldest-message age to climb from 0s at 07:51Z to 163s at 07:53Z \u2014 breaching the 120s alarm threshold \u2014 and continuing to 406s by 07:57Z. The queue depth simultaneously rose from 0 to 157 messages by 07:57Z. The worker had not recovered within the full 360-minute observation window. The autoscaling action was the sole change recorded in the window; no competing deployment or configuration change was present.",
+    "hypotheses": 2,
+    "evidence": 24,
+    "proposals": 1,
+    "seconds": 95,
+    "usage": {
+      "input_tokens": "84259",
+      "latency_ms": "85749",
+      "output_tokens": "8628",
+      "tool_calls": "28"
+    },
+    "est_model_usd": 0.382,
+    "notes": null,
+    "correct": true,
+    "reply": null,
+    "alarm": "sre2-dev-shared-worker-queue-age"
+  },
+  {
+    "case": "F-08",
+    "expected_category": "unhealthy_targets",
+    "investigation_id": "inv-ca52b0a2c155b9e29824fe46",
+    "status": "concluded",
+    "terminal_reason": "completed",
+    "root_category": "unhealthy_targets",
+    "root_statement": "An infra change at 08:14:59Z updated the storefront ALB target group health check path to '/healthz-v2', which returns HTTP 401, causing all targets to fail health checks and triggering the unhealthy-hosts alarm starting at 08:16:51Z.",
+    "confidence": "0.8",
+    "abstention_reason": null,
+    "summary": "The root cause is an infra change at 08:14:59Z that updated the storefront ALB target group health check path to '/healthz-v2'. This path returns HTTP 401, causing a Target.ResponseCodeMismatch failure on all ALB health checks. As a result, healthy_host_count dropped from 1 to 0 at 08:15Z, ECS entered a task-replacement loop (tasks stopped at 08:17:38Z and 08:19:51Z), and the unhealthy-hosts alarm fired at 08:19:51Z. The category is unhealthy_targets. The change was made by 'deploy-role' (change_id fe078346f32e) approximately 2 minutes before the incident start at 08:16:51Z. Application-level traffic (error rate, latency, request count) remained unaffected throughout, indicating the issue was confined to the health check path configuration rather than the application logic itself.",
+    "hypotheses": 2,
+    "evidence": 24,
+    "proposals": 1,
+    "seconds": 4,
+    "usage": {
+      "input_tokens": "92723",
+      "latency_ms": "100341",
+      "output_tokens": "8947",
+      "tool_calls": "31"
+    },
+    "est_model_usd": 0.412,
+    "notes": null,
+    "correct": true,
+    "reply": null,
+    "alarm": "sre2-dev-shared-storefront-unhealthy-hosts"
+  }
+]

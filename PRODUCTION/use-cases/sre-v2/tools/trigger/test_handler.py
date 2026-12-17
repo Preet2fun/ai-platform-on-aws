@@ -57,6 +57,8 @@ class Table:
             raise CondFailed()
         if ":to" in v:
             it.update(status=v[":to"], terminal_reason=v[":w"])
+        if "related_alarms" in UpdateExpression:
+            it.setdefault("related_alarms", []).extend(v[":a"])
         if "dispatch_attempts" in UpdateExpression:
             it["dispatch_attempts"] = int(it.get("dispatch_attempts", 1)) + 1
         self.updates.append(UpdateExpression)
@@ -95,7 +97,7 @@ class TriggerTests(unittest.TestCase):
         tables = {"INVESTIGATIONS_TABLE": self.inv, "GUARD_TABLE": self.guard}
 
         class SQS:
-            def send_message(s, QueueUrl, MessageBody):
+            def send_message(s, QueueUrl, MessageBody, **kw):
                 self.sent.append(json.loads(MessageBody))
 
         def call(token, inv, trigger, timeout_s):
@@ -151,6 +153,9 @@ class TriggerTests(unittest.TestCase):
         for i in range(8):
             ts = f"2026-12-14T{10 + i:02d}:15:00.000+0000"     # distinct buckets
             results += h.handler(sqs(alarm_event(f"sre2-dev-tenant-a-storefront-sig{i}", ts=ts)))["results"]
+            for it in self.inv.items.values():           # each run finished before the next alarm
+                if isinstance(it, dict):
+                    it.update(status="concluded", status_created="concluded#x", created_at="2026-01-01T00:00:00Z")   # long ago: no correlation
         self.assertEqual(results.count("rate_limited"), 2)
 
     def test_rate_limit_slides_across_the_hour_boundary(self):
@@ -176,6 +181,39 @@ class TriggerTests(unittest.TestCase):
                               "Period": 60, "ExtendedStatistic": "p99"})
         self.assertEqual((s["datapoints"], s["breaching"], s["max"]), (4, 2, 900.0))
 
+    def test_second_alarm_of_the_same_incident_is_correlated(self):
+        def slow(token, inv, trigger, timeout_s):        # first investigation is still running when the next alarm arrives
+            self.calls.append((inv, trigger))
+            return {"status": "ok", "result": {"status": "running"}}
+        now = time.strftime("%Y-%m-%dT%H:%M:%S.000+0000", time.gmtime())
+        with mock.patch.object(h, "call_supervisor", slow):
+            h.handler(sqs(alarm_event("sre2-dev-tenant-a-storefront-latency-p99", ts=now)))
+            first = next(iter(self.inv.items.values()))
+            first["created_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            out = h.handler(sqs(alarm_event("sre2-dev-tenant-a-storefront-error-rate", ts=now), alarm_event("sre2-dev-tenant-b-storefront-error-rate", ts=now)))
+        self.assertEqual(out["results"], ["correlated", "running"], "tenant-a correlated; tenant-b is a different tenant")
+        self.assertEqual(first["related_alarms"], ["sre2-dev-tenant-a-storefront-error-rate"])
+
+    def test_finished_investigation_still_correlates(self):
+        h.handler(sqs(alarm_event("sre2-dev-tenant-a-inventory-latency-p99")))
+        first = next(iter(self.inv.items.values()))
+        first.update(status="concluded", status_created="concluded#x", created_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        self.assertEqual(h.handler(sqs(alarm_event("sre2-dev-tenant-a-storefront-latency-p99")))["results"], ["correlated"])
+
+    def test_busy_slot_requeues_with_delay(self):
+        replies = [{"result": {"status": "rejected", "terminal_reason": "concurrency", "retryable": True}}, {"result": {"status": "concluded"}}]
+
+        def call(token, inv, trigger, timeout_s):
+            self.calls.append(inv)
+            return replies.pop(0)
+        with mock.patch.object(h, "call_supervisor", call):
+            out = h.handler(sqs(alarm_event("sre2-dev-tenant-a-storefront-latency-p99")))
+            self.assertEqual(out["results"], ["requeued"])
+            self.assertTrue(self.sent[0]["retry"])
+            out = h.handler(sqs(self.sent[0]))
+        self.assertEqual(out["results"], ["concluded"])
+        self.assertEqual(self.calls[0], self.calls[1], "same investigation id")
+
     def test_supervisor_failure_leaves_record_queued(self):
         def boom(*a):
             raise TimeoutError()
@@ -192,7 +230,7 @@ class TriggerTests(unittest.TestCase):
         self.assertEqual(h.sweep()["retried"], 1)
         self.assertTrue(self.sent[0]["retry"])
         self.assertEqual(h.sweep()["retried"], 0, "only one retry")
-        very_old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 900))
+        very_old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 2000))
         self.inv.items[("tenant-a", "inv-q1")]["created_at"] = very_old
         self.assertEqual(h.sweep()["timed_out"], 1)
         self.assertEqual((self.inv.items[("tenant-a", "inv-q1")]["status"], self.inv.items[("tenant-a", "inv-q1")]["terminal_reason"]), ("rejected", "concurrency"))

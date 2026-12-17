@@ -20,7 +20,8 @@ v1 (`../sre/`) is frozen. v2 reuses its code where it fits ([v1-reuse-map](desig
 | Day 7 (specialist agents) | Done: telemetry, change and proposal agents on AgentCore Runtime in VPC mode with no internet route (D25 accepted, eight interface endpoints); DynamoDB checkpoints scoped per tenant by IAM (S8 chosen); live gate 10 of 10 on real telemetry, about 0.35 USD per run. S9 open |
 | Day 8 (investigator and supervisor) | Done: per-agent Gateway identity (D29); five runtimes; code-owned confirmation rule and incident window (D30); live fault campaign 4 of 6 (5 of 6 on replay with v1.3.1), zero wrong root causes, about 0.5 USD per investigation. Open: long-term memory backend, S8 resume test |
 | Day 9 (trigger and orchestration) | Done: alarm rule, queue and dead-letter queue, trigger with dedupe and sliding rate limit, sweeper, concurrency slots, daily budget, model breaker, follow-up chat and cancel (D31). Live gate passed; about 7 USD. Open: R-32 (false conclusions on no-fault windows), R-33 (eval tenant tools) |
-| Next | Day 10 live gate with session B (browser to answer); Day 11 evaluation, starting with R-32 |
+| Day 11 (evaluation, part 1) | R-32 fixed (D32); change-anchored causes (D33); one investigation per tenant per incident, one at a time (D34); scan exceptions (D35). Live: 5 of 5 faults correct through the alarm path (shared faults 9 of 9 across tenants), 7 of 7 no-fault cases abstain, no wrong root cause; about 0.4 to 0.8 USD per investigation |
+| Next | Day 11 part 2: judge and gate baseline; R-33, R-34. Day 10 browser gate with session B |
 | Inputs pending | Okta details, Entra details, owner IP ranges. No domain is needed (D28) |
 
 ## Where things are

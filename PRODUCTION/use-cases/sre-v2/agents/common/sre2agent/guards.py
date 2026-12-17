@@ -9,7 +9,7 @@ Slots carry an expiry so a crashed supervisor cannot hold one forever."""
 import time
 from decimal import Decimal
 
-GLOBAL_SLOTS = 4
+GLOBAL_SLOTS = 1              # one investigation uses about the whole Sonnet 4.6 quota of 10 requests per minute (D34; user kept the quota)
 SLOT_SECONDS = 720            # longer than the supervisor's whole run
 BREAKER_FAILURES = 5          # per minute
 BREAKER_OPEN_SECONDS = 120

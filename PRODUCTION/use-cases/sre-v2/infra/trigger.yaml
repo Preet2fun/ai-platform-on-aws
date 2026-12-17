@@ -121,7 +121,7 @@ Resources:
       Role: !GetAtt TriggerRole.Arn
       Timeout: 900
       MemorySize: 256
-      ReservedConcurrentExecutions: 4      # one per global investigation slot; each call waits for its investigation (D33)
+      ReservedConcurrentExecutions: 2      # one per global investigation slot; each call waits, so further alarms wait in the queue (D34)
       LoggingConfig: { LogGroup: !Ref TriggerLogs }
       Environment:
         Variables:
@@ -142,7 +142,7 @@ Resources:
       FunctionName: !Ref TriggerFn
       EventSourceArn: !GetAtt Queue.Arn
       BatchSize: 1
-      ScalingConfig: { MaximumConcurrency: 4 }
+      ScalingConfig: { MaximumConcurrency: 2 }
   # ---------------- sweeper (same code, sweep entry point) ----------------
   SweeperFn:
     Type: AWS::Lambda::Function
